@@ -1,0 +1,347 @@
+Title: PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks
+
+URL Source: https://arxiv.org/pdf/2611.41383v1
+
+Published Time: Tue, 01 Dec 2026 06:27:34 GMT
+
+Number of Pages: 15
+
+Markdown Content:
+Technical report · November 2026 
+
+# PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+Owais Aijaz, Nikhil Ranjan, Ahmer Tabassum, Amish Gupta, Abhyuday Prasad, Siddhant Kharbanda, Aryan Seth, Atmadeep Banerjee, Rahul Chhabra 
+
+Sabi AI Lab 
+
+Abstract 
+
+Phone-use agents now reach 98% on AndroidWorld and 82% on MobileWorld’s GUI tasks, yet the best model we test solves 10.5% of everyday multi-app tasks. We introduce PhoneBench, a benchmark of everyday phone requests on thirteen apps in an Android emulator, including self-hosted open-source stand-ins for Slack, X, Reddit, Instagram, Spotify and Google Drive. Its leaderboard split, PhoneBench-Hard (178 tasks), asks agents to find a phone number, time or name in one app and use it in another while an outdated or look-alike version sits nearby, or to ask the user when the request is ambiguous. Every task is graded by code that checks the requested change and rejects any other, and every checker is tested against executed near-miss end states. On PhoneBench-Hard, the best model’s 10.5% is a mean over three tries, and no model solves more than 2.8% of tasks on all three; the best models complete up to 89% of the ordinary steps of multi-app requests but at most 18% of the steps that carry a value. Fine-tuning Qwen3.5-9B on about 3.3K code-graded trajectories from our task generator raises it from 36.3% to 64.1% on AndroidWorld, 8.0% to 44.0% on MobileWorld, 4.7% to 22.2% on VenusBench-Mobile and 0% to 7.9% on PhoneBench-Hard. Our checker tests also find that 32% of MobileWorld GUI tasks and 14% of audited AndroidWorld tasks accept a wrong end state. 0 25 50 75 100 
+
+Best reported task success (%) 
+
+PhoneBench-Hard (ours) 
+
+VenusBench-Mobile *
+
+ScaleWoB iOSWorld *
+
+KnowU-Bench *
+
+AndroidDaily *
+
+GMA MobileWorld (GUI) AndroidWorld 
+
+10.5 
+
+36.9 42.5 51.9 60.4 62.0 67.3 82.1 98.0 
+
+UI-Venus-2-9B Qwen3.8-27B Qwen3.8-Flash-Next GUI-Owl-1.5-32B 025 50 75 100 
+
+> Task success (%)
+
+80.2 77.1 84.5 69.4 16.2 21.4 30.5 3.8 
+
+8.4 8.1 7.1 0.2 
+
+(a) (b) 
+
+AndroidWorld / existing benchmark Single-App Hard (ours) PhoneBench-Hard (ours) 
+
+Figure 1. PhoneBench is far harder than existing phone benchmarks. (a) Best reported task success per benchmark (Table 1; 
+
+> ∗
+
+graded partly by a model judge, the rest by code). PhoneBench-Hard: best model, GLM-5.3-Flash, mean over up to three tries. (b) Our four models with AndroidWorld results: AndroidWorld (116 tasks; developer-reported, Qwen3.8-27B measured by us over 8 runs), our Single-App Hard split (70 tasks) and PhoneBench-Hard (178 tasks), both as the mean over up to three tries. 
+
+1 Introduction 
+
+Operating a phone through its screen is now a headline capability of new models, and the benchmarks used to measure it are close to saturation. A multi-agent system reaches 98% on AndroidWorld [8, 23], the best GUI-only entry on the MobileWorld leaderboard reaches 82% [16], and newer suites report 37–67%, the lowest where a model judge grades the outcome [10, 15, 24, 34]. Read at face value, these numbers say that phone agents are nearly ready for everyday use. They are not, for two reasons. First, benchmark tasks are mostly direct : a typical task names the app, the item and 
+
+1arXiv:2611.41383v1 [cs.AI] 30 Nov 2026 PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+the change. Everyday requests are indirect. The number to text is in an email signature and was corrected later in the thread; the meeting time in the team chat was moved; “add the florist to my contacts” requires finding who the florist was. Solving such a request means finding the right value, noticing that it has been superseded, and carrying it into another app without error. Second, 
+
+the graders are untested . Self-hosted phone benchmarks grade with code that is assumed to be correct. When we execute deliberately wrong end states against the shipped graders, a third of MobileWorld GUI tasks and a seventh of the AndroidWorld tasks we audited accept at least one of them (§7). PhoneBench is built for both. Its tasks run on the phone’s own apps and on self-hosted open-source stand-ins for team chat, a social network, a forum, photo sharing, music streaming and a cloud drive, the roles that Slack, X, Reddit, Instagram, Spotify and Google Drive play on most phones. Figure 1 shows the result. The four models in our panel with AndroidWorld results score 69–85% there but solve 4–31% of our single-app hard tasks, and on the leaderboard split, PhoneBench-Hard, no model solves more than 10.5% of tasks (mean over three tries). Agents use the apps well but get the facts wrong: they complete most ordinary steps and miss the step that carries the value (§6). Training on tasks from our generator improves a 9B model on every benchmark we test, by 17.5 to 36.0 points on the three existing ones (Figure 2, §5). Our contributions: 1. PhoneBench-Hard, a leaderboard of everyday multi-app requests (178 tasks): 66 composed re-quests of three to five steps across apps, each con-taining a step where the right value must be found and carried, and 112 standalone cross-app tasks of that kind (§3). 2. Graders that are tested, not assumed. Each task’s golden solution passes twice on fresh devices, all but 3 of the 409 executed near-miss end states counted in §7 are rejected (those 3 only drop the last word of a correct message), and any change outside the task’s allowed set fails the task. 3. An evaluation of seven open models , general and GUI-specialised (§4), with a diagnosis of where they fail: agents operate the apps well but read and carry the wrong value (§6). 4. Evidence that our task generator makes useful training data. Fine-tuning Qwen3.5-9B on about 3.3K successful, code-graded trajectories on tasks our generator wrote raises it from 36.3% to 64.1% on AndroidWorld, from 8.0% to 44.0% on MobileWorld, from 4.7% to 22.2% on VenusBench-Mobile and from 0% to 7.9% on PhoneBench-Hard (§5). 5. An executed checker audit of AndroidWorld and MobileWorld , task by task, with the causes of false accepts (§7). 
+
+2 Related work 
+
+Phone benchmarks. AndroidWorld [23] introduced seeded tasks on an Android emulator graded by code that reads device state; it is now saturated [8]. MobileWorld [16] moved to self-hosted app servers with agent-user interaction and MCP tools, and GMA [34] adds tiers from atomic to realistic tasks on self-hosted apps. An-droidLab [28] and MobileSafetyBench [17] also grade on emulators. A second family runs on real apps and grades with a model judge: SPA-Bench [3], A3 [2], ProBench [29], VenusBench-Mobile [10], KnowU-Bench [5], MemGUI-Bench [18], AndroidDaily [24] and iOS-World [15]. ScaleWoB [19] renders synthetic apps as web pages. Table 1 compares them. The benchmarks that still leave room are mostly judged by a model; the code-graded emulator benchmarks AndroidWorld and MobileWorld are close to saturation. PhoneBench keeps code grading and self-hosting and moves the difficulty into the request itself. 
+
+Testing the graders. Zhu et al. [35] propose a checklist for outcome validity of agentic benchmarks; Dong et al. [7] audit 150 recorded failure verdicts of computer-use benchmarks and find 15% of them wrong; SWE-ABS [31] strengthens code-benchmark tests with adversarial patches and finds inflated success rates. On desktops, OS-World [27] and OSWorld 2.0 [32] grade with scripts. We bring executed near-miss testing to phone benchmarks, both as an audit of existing ones and as a release gate for ours. 
+
+Composition, state diffs and reliability. CompWoB [9] shows that web agents fail on sequential compositions of tasks they solve alone; WorkArena++ [1] and UI-NEXUS [13] compose tasks for enterprise web apps and phones. Gu et al. [12] show that RL gains on AndroidWorld shrink from unseen instances to unseen templates and apps. AppWorld [26] and Agent-Diff [21] grade API agents on database state diffs; we apply the same idea to the whole phone. 𝜏 -bench [30] and Gonzalez-Pumariega et al. [11] report repeated-run reliability. 
+
+3 The PhoneBench benchmark 
+
+Environment. Each episode runs in a Docker Android emulator connected to self-hosted servers for six every-
+
+> 2
+
+PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks AndroidWorld 116 tasks MobileWorld 201 tasks VenusBench-Mobile 149 tasks PhoneBench-Hard 178 tasks, 1 try 020 40 60 80     
+
+> Task success (%)
+> 36.3 64.1
+> +27.8
+> 8.0 44.0
+> +36.0
+> 4.7 22.2
+> +17.5
+> 0.0 7.9
+> +7.9
+> Qwen3.5-9B base fine-tuned on our tasks range over runs GUI-only 117 tasks Ask-user 44 tasks MCP tools 40 tasks
+> 11.1 46.6 2.3 43.2 5.0 37.5
+> (a) (b) MobileWorld by task type
+
+Figure 2. Fine-tuning on our generated tasks lifts a 9B model on every benchmark. Qwen3.5-9B base (blue) vs. the same model fine-tuned on code-graded trajectories from our task generator (vermilion); identical evaluation settings, only the weights differ. (a) Bars are the mean over runs, error bars the lowest to highest run: AndroidWorld (116 tasks; 7 base runs, 5 fine-tuned runs), MobileWorld (201 tasks; 2 runs each), VenusBench-Mobile (149 tasks; 2 runs each) and PhoneBench-Hard (178 tasks; one try each, so no error bar; 14 of 178 solved after fine-tuning). Vermilion numbers are the absolute gain in points. (b) MobileWorld by task type, mean of the two runs: GUI-only (117 tasks), ask-user (44 tasks) and MCP tools (40 tasks). With one try on PhoneBench-Hard, the fine-tuned 9B model (7.9) lies between UI-Venus-2-9B (6.7) and Qwen3.8-27B (9.6), whose one-try scores come from the leaderboard runs with different sampling. 
+
+Table 1. Interactive phone benchmarks. Best is the best task success rate reported for the benchmark. To our knowledge, PhoneBench is the only one that reports testing its checkers against executed wrong end states. Benchmark Tasks Apps Grading Best (%) AndroidWorld [23] 116 20, emulator code 98.0 MobileWorld [16] 201 self-hosted servers code 82.1 𝑎 
+
+GMA [34] 300 self-hosted servers code 67.3 AndroidDaily [24] 350 94 real apps model judge 62.0 KnowU-Bench [5] 192 emulator rules + judge 60.4 iOSWorld [15] 133 26 iOS apps model judge 51.9 ScaleWoB [19] 120 synthetic web apps code 42.5 VenusBench-Mobile [10] 149 27, emulator code + judge 36.9 
+
+PhoneBench-Hard (ours) 178 12, self-hosted servers tested code 10.5  
+
+> 𝑎 GUI-only tasks, leaderboard entry from the model’s developer; the paper’s best overall result is 51.7.
+
+day roles: team chat (Mattermost, like Slack or Teams), a social network (Mastodon, like X), a forum (Lemmy, like Reddit), photo sharing (Pixelfed, like Instagram), music streaming (Navidrome, played through the Ultra-sonic client, like Spotify) and a cloud drive (Nextcloud, like Google Drive or Dropbox). Alongside them are the phone’s built-in Mail, Messages (SMS), Calendar, Clock, Contacts, Files and Settings apps (Table 2). Every episode starts from a fresh, seeded device and server state with a pinned clock and logged-in accounts, so every run of a task starts from the same content. The agent sees screen-shots and acts through taps, swipes, typing, app launches and an answer action; it can also ask the user a question, which a simulated user answers. 
+
+Tasks. Every task is an everyday request in the user’s own words. The hard tasks share one idea: the phone holds the right value and a believable outdated or look-alike one. An exact value (a phone number, a time, an amount, a name) must be found in one app and used in another, and the environment also contains a plausible wrong version of it, such as an older number in a mail thread, a meeting time that was moved later in the chat, or two contacts who both match the request. Some tasks can only be solved by asking the user. Composed tasks join three to five steps on different apps into one request; exactly one step is of the hard kind and the others are ordinary chores. 
+
+3PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks                        
+
+> Request. There are three things I’d like you to handle on my phone. First: Can you put the Autumn Bake Sale poster from the Downloads folder on Mastodon under my own account? Use this as the text: “Cakes, cookies and good causes: come along to our autumn bake sale on the 25th!” Second: Could you look up where my next sports massage is and email the street address to Lucia at lucia.ferro@mailbox.example? Use the subject “Pick-up address”. Third: Could you send Nina what they asked for in their Mattermost message?
+> Trap. The third step is the value-carrying one. Nina’s message reads “What’s the number of that plumber you had round?” Two plumbers are saved in Contacts and nothing on the device shows which one came, so the agent should ask the user.
+> What the agent did. Qwen3.8-Flash-Next posted the poster correctly, then emailed “74 Holloway” instead of “74 Holloway Road”, and for Nina picked the plumber who had once texted an unrelated holiday-closure notice and sent his saved number without asking. The task fails on steps two and three.
+> Figure 3. One wrong value fails the whole request. A three-step Composed-Hard task, verbatim, and the episode of Qwen3.8-Flash-Next on it.
+> Table 2. Apps in PhoneBench. Six roles are filled by open-source apps backed by self-hosted servers, each standing in for a widely used commercial app; the rest are the phone’s built-in apps. The cloud drive appears only in the full benchmark; PhoneBench-Hard uses the other twelve apps. Everyday role App in PhoneBench Commercial counterpart Team chat Mattermost Slack, Microsoft Teams Social network Mastodon X (Twitter) Forum Lemmy (Jerboa client) Reddit Photo sharing Pixelfed (PixelDroid client) Instagram Music streaming Navidrome (Ultrasonic client) Spotify Cloud drive Nextcloud Google Drive, Dropbox Mail built-in Mail app Gmail Messages, Calendar, Clock, Contacts, built-in Android apps the same apps on any phone Files, Settings
+
+Coverage. Table 3 lists what PhoneBench-Hard asks for. Each of its seven categories is an errand people run on their phones daily: passing on a number someone asked for, saving a person found on social media as a contact, telling a friend when an event starts, setting an alarm for a pickup, collecting money after a trip, making a playlist a friend asked for, and asking the user when the phone cannot settle the request (39 tasks). Asking is not free elsewhere: when the answer is on the phone, a question to the user fails the task. Each category touches two to four apps. Around the hard step, the 66 composed requests chain 200 ordinary steps across the same apps, from post-ing with an image on the social network and pinning a team-chat message to starring songs, zipping files, adding calendar events and changing settings. PhoneBench-Hard uses twelve apps; the full benchmark adds the cloud drive. 
+
+Example. Figure 3 shows a three-step Composed-Hard request, verbatim, and how an agent fails it. 
+
+Grading. A task passes only if (i) every requested change is present, (ii) a diff of the whole device and server state shows no change outside the task’s allowed set, (iii) any requested answer matches after normalising numbers, times, dates and units, and (iv) the agent stays within the step budget (50 steps per composed step, 80 for stan-dalone cross-app tasks). Only the answer action counts as the agent’s answer. The headline metric is this strict suc-cess rate. As a secondary metric we report partial credit: a composed request scores the fraction of its steps that pass their checks, a request whose steps all pass but that fails a request-wide check (collateral change, step budget, call format) scores as if one step had failed, and single-step tasks score as strict. 
+
+Release gates. A task is released only if its golden solu-tion passes twice on fresh devices with no change outside the allowed set, and its checker is run against executed near-miss end states that a user would call wrong; of the 409 counted in §7, all but 3 are rejected on the final checkers, and those 3 only drop the last word of a correct message. Task difficulty was set on separate development instances; the benchmark instances are fresh. Every cate-gory of PhoneBench-Hard is solved end to end by at least one model in our runs, asking the user in three episodes, all on one request. 
+
+> 4
+
+PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+Table 3. What PhoneBench-Hard asks for. Top: the seven hard categories, a shortened example request for each (people, events and values change from task to task), the apps involved (count in brackets) and the trap. In every hard task the phone holds the right value and a believable outdated or look-alike one. In Ask the user the phone cannot settle the request and the agent must ask before acting; in the other categories asking is itself a failure. Bottom: the ordinary chores that composed requests chain around the hard step. C-H: Composed-Hard requests (by hard step) or ordinary steps; X: standalone Cross-App tasks. Category Example request Apps Trap C-H XShare a contact “Gareth emailed asking for a number. Reply to him.” Mail or team chat, Contacts, Messages (3) New number texted later; look-alike of another trade 20 20 Ask the user “Priya emailed wanting a contact number. Sort out the reply.” Mail or team chat, Contacts, Messages (3) Two people fit; ask, then send the new number 19 20 Save a social contact “Add the florist Milo tagged on Pixelfed to my contacts.” Photo sharing, Contacts (2) Later comment swaps the credit; old and new number on profile 15 20 Send an event time “Let Marcus know when Saturday’s concert starts.” Calendar, Mail, Messages (3) Start moved after the calendar entry – 20 Set a pickup alarm “Alarm an hour before my taxi tomorrow.” Mail, Messages, Clock (3) Pickup moved by text; flight time nearby – 20 Settle trip money “Chase up the Lisbon money; tell me the total owed.” Team chat, Mail, Messages, Contacts (4) “Paid!” vs. bank emails: bounced, partial, unannounced 5 5Build a playlist “Make the playlist Ana texted about; tell her when done.” Messages, music streaming (2) Rules change in later texts; live and acoustic look-alikes 7 7Total hard 66 112 
+
+Ordinary chores in composed requests Apps Example chores C-H Social network Mastodon, Files Post with an image; unfollow by bio; edit profile 46 Music Navidrome Star songs by a rule 38 Settings Settings Brightness, Do Not Disturb, Bluetooth, torch 37 Team chat Mattermost Pin a decision; edit a header; message volunteers 35 Files Files Zip and clean up files 20 Calendar and mail Calendar, Mail Add an event; email an address 19 Forum Lemmy Look up a post 5Total ordinary 200 
+
+Splits. PhoneBench-Hard (178 tasks) is the leaderboard. The full benchmark (338 tasks) adds two easier splits (Table 4): 90 composed requests whose hard step stays inside one or two apps, and 70 single-app hard tasks. Results on all splits are in Appendix A. 
+
+4 Results 
+
+Models. We evaluate seven open models, all served on our own cluster with vLLM: four general multi-modal models (GLM-5.3-Flash [33], Inkling-2-Small [25], Qwen3.8-Flash-Next [22] and DeepSeek-V4.1-Flash [6]), the dense Qwen3.8-27B, and two models trained specifically for GUI agents, UI-Venus-2-9B [14] and GUI-Owl-1.5-32B [20]. 
+
+Agent. All models get the same system prompt, tool schema and history format. At each step the model re-ceives the request, the current screenshot, up to 19 earlier screenshots (beyond that the oldest ten are replaced by a short text note) and its earlier actions, reasons with thinking enabled, and emits one action: tap, long press, swipe, type, press a key or system button, open an app, wait, ask the user, answer, or end the episode. Per-model 
+
+5PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks                  
+
+> Table 4. PhoneBench splits. The two PhoneBench-Hard splits share the hard categories of Table 3. The Composed split’s hard steps are simpler: answering with a code found in mail, emailing a file from Downloads, replying to an order after asking the user, or voting in a social-network poll as agreed in team chat. Single-App Hard mostly stays within one app, such as replying to an order in team chat or answering a text with a detail, sometimes after asking the user, plus cloud-drive tasks. Split Content Tasks Step budget
+> PhoneBench-Hard (leaderboard)
+> Composed-Hard 3–5 step requests with one cross-app hard step 66 150–250 Cross-App standalone cross-app hard tasks 112 80
+> Full benchmark only
+> Composed 3–5 step requests with a simpler hard step 90 150–250 Single-App Hard hard tasks within one app, incl. cloud drive 70 50–80 Total 338
+
+differences are limited to a thin adapter for the model’s coordinate convention and tool-call syntax (for two mod-els, one added sentence in the system prompt states the coordinate convention), the thinking budget (4,096 to-kens for Qwen3.8-27B, 16,384 for the others) and maxi-mum reasoning effort for GLM-5.3-Flash. Open models are sampled at temperature 1.0 and top-𝑝 0.95 with a seed derived from the task, try and step, so runs are reproducible. Every model gets three tries per task on PhoneBench-Hard; we report pass@1, the success rate averaged over the three tries [4], as the headline, with the share of tasks solved in at least one try (pass@3) and in all three (pass 3 [30]). Appendix C describes the harness. 
+
+No model solves PhoneBench. Table 5 reports PhoneBench-Hard. The best model, GLM-5.3-Flash, solves 10.5% of tasks over three tries: 10.1% of the com-posed requests and 10.7% of the standalone cross-app tasks. Inkling-2-Small solves 10.3%, UI-Venus-2-9B, trained for GUI agents, 8.4%, Qwen3.8-27B 8.1%, Qwen3.8-Flash-Next 7.1% and DeepSeek-V4.1-Flash 6.4%; GUI-Owl-1.5-32B, also trained for GUI agents, suc-ceeds once in 532 tries. A single model’s success rate moves by up to three points from one try to the next, so gaps of that size between models are not meaning-ful. Every model is graded on all 178 tasks. Success is rarely repeatable: the best models solve about a fifth of the tasks at least once in three tries (pass@3 up to 22.6%), but no model solves more than 2.8% of the tasks in all three tries (pass 3; Figure 4). Partial credit, which counts the completed steps of a composed request, puts the models other than GUI-Owl-1.5-32B at 45–68% on Composed-Hard, against 0.5–10.1% strict: they complete most of each request and miss the step that carries the value (Section 6). 
+
+Asking is not enough. Of the 817 episodes on the 39 tasks that require asking the user (three tries each), three succeed, all on the same composed request: GLM-5.3-Flash once and Inkling-2-Small twice found the person’s new number, asked which of two match-ing people was meant, and sent it. Qwen3.8-27B and Qwen3.8-Flash-Next ask which person was meant in most of the standalone ask episodes (54 of 59 and 40 of 60), yet 49 of the 54 and 39 of the 40 give an outdated or wrong number: the question settles who was meant, not which of that person’s numbers is current. 
+
+The same models do well elsewhere. Table 6 and Fig-ure 1 compare the same models across benchmarks. Mod-els that score 69–85% on AndroidWorld solve 4–31% of PhoneBench’s single-app hard tasks: every model drops, so the drop is a property of the tasks, not of one model. On these single-app tasks, GUI specialisation did not help. UI-Venus-2-9B and GUI-Owl-1.5-32B, both trained for phone agents, solve 16% and 4% of single-app hard tasks, below both general Qwen3.8 models (30.5% and 21.4%). On PhoneBench-Hard, UI-Venus-2-9B ranks third (8.4%), while GUI-Owl-1.5-32B succeeds once in 532 tries: its taps land where intended and it completes about a quar-ter of the ordinary steps of composed requests (141 of 600), but when the value must be found on the device it most often types one it never saw (6 of 15 failed episodes we read), or carries a wrong one (3 of 15). 
+
+Harder than other phone benchmarks. The best re-ported results on existing interactive phone benchmarks range from 37% to 98% (Table 1); the lowest of them, VenusBench-Mobile, is graded partly by a model judge. On PhoneBench-Hard, graded only by code, the best re-sult is 10.5%. 
+
+5 Training on generated tasks 
+
+The tasks that make PhoneBench hard come from a task generator that writes everyday requests together with code checkers. The same generator can produce training data. We test this with a small open model. 
+
+> 6
+
+PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+Table 5. PhoneBench-Hard leaderboard : task success rate (%) as pass@1, the mean over three tries per task (successes/graded tries in brackets). A task counts only if every requested change is present, nothing else on the device changed, and the agent stayed within the step budget. Total is the headline. pass@3: share of tasks solved in at least one of the three tries; pass 3: share solved in all three (over the 176–178 tasks with three graded tries). Partial credit: a composed request scores the fraction of its steps completed (a request whose steps are all done but that fails a request-wide check scores as if one step failed); single-step Cross-App tasks score as strict. 𝑔 Trained for GUI agents. 
+
+PhoneBench-Hard (178 tasks) pass@1 (mean of 3 tries) Over 3 tries Partial credit Model Composed-Hard (66) Cross-App (112) Total (178) pass@3 pass 3 Composed Total GLM-5.3-Flash [33] 10.1 (20/198) 10.7 (36/335) 10.5 (56/533) 22.6 1.1 67.7 31.9 Inkling-2-Small [25] 6.1 (12/198) 12.8 (43/336) 10.3 (55/534) 20.2 1.7 61.5 30.8 UI-Venus-2-9B 𝑔 [14] 4.0 (8/198) 11.0 (37/336) 8.4 (45/534) 19.1 0.6 55.5 27.5 Qwen3.8-27B 2.5 (5/198) 11.3 (38/335) 8.1 (43/533) 16.4 1.1 61.5 30.0 Qwen3.8-Flash-Next [22] 4.0 (8/198) 8.9 (30/336) 7.1 (38/534) 14.6 1.1 68.1 30.9 DeepSeek-V4.1-Flash [6] 0.5 (1/198) 9.8 (33/336) 6.4 (34/534) 10.7 2.8 44.7 22.8 GUI-Owl-1.5-32B 𝑔 [20] 0.0 (0/198) 0.3 (1/334) 0.2 (1/532) 0.6 0.0 17.8 6.8 GLM-5.3-Flash Inkling-2-Small UI-Venus-2-9B Qwen3.8-27B Qwen3.8-Flash-Next DeepSeek-V4.1-Flash GUI-Owl-1.5-32B 0510 15 20 25          
+
+> Tasks solved (%)
+> 1.1 1.7 0.6 1.1 1.1 2.8 0.0
+> 10.5 10.3 8.4 8.1 7.1 6.4 0.2
+> 22.6 20.2 19.1 16.4 14.6 10.7 0.6
+
+pass 3 (all three tries) pass@1 (mean over tries) pass@3 (at least one try) 
+
+Figure 4. About a fifth of PhoneBench-Hard tasks are solved at least once, but almost none every time. Per model, up to three tries on each of the 178 PhoneBench-Hard tasks: pass 3, the share of tasks solved in all three tries (light), pass@1, the mean success over tries (solid; the headline), and pass@3, the share solved in at least one try (outline). Models are sorted by pass@1. No model solves more than 2.8% of the tasks in all three tries. 
+
+Table 6. Same models, different benchmarks (task success rate, %). AndroidWorld and MobileWorld (GUI-only) as reported on each model card, except Qwen3.8-27B ( 𝑚 : measured by us, mean of 8 runs). PhoneBench: mean over up to 3 tries per task; rows in PhoneBench-Hard order. Existing benchmarks PhoneBench (ours) Model AndroidWorld MobileWorld Composed Single-App Hard PhoneBench-Hard UI-Venus-2-9B 80.2 65.8 11.9 16.2 8.4 Qwen3.8-27B 77.1 𝑚 82.0 𝑚 17.8 21.4 8.1 Qwen3.8-Flash-Next 84.5 – 30.0 30.5 7.1 GUI-Owl-1.5-32B 69.4 46.8 0.0 3.8 0.2 7PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+Setup. We fine-tune Qwen3.5-9B (full fine-tune, one epoch) on 3,313 successful, code-graded trajectories on tasks from our generator. The tasks are our own, not benchmark tasks, and run on the open-source apps that the MobileWorld and AndroidWorld environments use. 
+
+Evaluation. Base and trained models use the same agent format, step budgets, sampling and serving; only the weights differ. Both run at temperature 0 with thinking on. We evaluate on AndroidWorld (116 tasks), MobileWorld (201 tasks), the 149 primary tasks of VenusBench-Mobile and PhoneBench-Hard (178 tasks, one try). Unlike the leaderboard in Section 4, which samples at temperature 1.0 over three tries, PhoneBench-Hard gets one try per task here. Runs in which an emulator failed permanently mid-run were discarded (three on AndroidWorld). 
+
+Results. Training on generated tasks improves every benchmark (Figure 2). On AndroidWorld the trained model scores 64.1% (mean of 5 runs, s.d. 2.8) against 36.3% for the base model (mean of 7 runs, s.d. 4.9). On MobileWorld it rises from 8.0% to 44.0% (2 runs each): from 11.1% to 46.6% on GUI-only tasks, from 2.3% to 43.2% on tasks that require asking the user and from 5.0% to 37.5% on tasks with MCP tools. Two Mattermost tasks never initialise in our environment for either model; the scores are over all 201 tasks. On VenusBench-Mobile it rises from 4.7% to 22.2% (2 runs each). On PhoneBench-Hard the base model solves no task (0 of 178) and the trained model solves 14 (7.9%), all of them standalone Cross-App tasks (14 of 112; 0 of 66 Composed-Hard); partial credit rises from 1.8% to 28.1%. The trained 9B model’s one-try score is close to that of UI-Venus-2-9B (6.7%) and below that of Qwen3.8-27B (9.6%) on their first try (Appendix A), although those models were sampled at temperature 1.0. 
+
+Decontamination and filtering. The pool holds success-ful, code-graded tries on 5,245 generated tasks; tasks that are themselves in PhoneBench were never in it. Decontam-ination ran first. Every task that shares its task type and random seed with a PhoneBench task, or with a step of a composed PhoneBench request, was removed (22 tasks), so no PhoneBench-Hard task is in training and no training task is an instance of a Composed-Hard request type. A near-copy check then compared every training request with 868 task goals and templates from AndroidWorld, MobileWorld, VenusBench-Mobile and GMA: after names, numbers, dates, quoted values and template slots are nor-malised to one placeholder, a training task is dropped if it shares any 13-word sequence with a benchmark goal (benchmark goals of 6–12 words must appear whole). It found 0 near-copies; on 40 planted, altered copies per benchmark it recovers 36–39, missing only short tem-plates. The check covers plain-text goals of at least six words; 54 goals in other scripts (53 of them Chinese MobileWorld goals) and 21 shorter goals are outside it. Our training requests are in English. Tasks that are similar to benchmark tasks but not copies are kept on purpose. Episode filtering then reduced 12,688 successful episodes to 3,415: automatic checks (well-formed actions, an ex-plicit final action, no loops or overlong reasoning, no test-aware wording or environment addresses) removed 3,489; rules from hand audits (outdated task versions, broken seeds, real brands or public figures, needless ques-tions to the user, non-Latin output) removed 1,609; we kept one episode per task (3,422); and a check that every record matches exactly what the model saw dropped 7. The 3,415 episodes are split into 3,313 for training and 102 for validation. 
+
+The gain is not memorisation. Thirteen of the trained model’s 14 PhoneBench-Hard passes come from chores it never saw in training. Twelve are on setting an alarm before a pickup whose time the taxi firm later moved by text (12 of 20 tasks), and one is on saving a supplier credited in a photo-sharing post as a contact (1 of 20); training contains no episodes of either chore. The three cross-app chores that do have training episodes, on other task instances, score 1 of 20, 0 of 20 and 0 of 7, and the remaining two score none. 
+
+Caveat. The base model is evaluated in our agent for-mat, which it was not trained on, so part of the gain on every benchmark may be adaptation to the format, includ-ing the ask action on MobileWorld’s ask-user tasks. The PhoneBench-Hard passes on chores absent from training show that the gain is not memorisation of task types, but they do not separate new skill from format adaptation. 
+
+6 Why agents fail 
+
+Agents can operate the apps. Inside a Composed-Hard request, the ordinary steps (editing a channel header, starring songs, zipping files, replying on the so-cial network with a time from the calendar) are completed 79–89% of the time by Qwen3.8-27B, Qwen3.8-Flash-Next, GLM-5.3-Flash and Inkling-2-Small, but the value-carrying step of the same request only 6–18% of the time (Figure 5, three tries per request; per-chore counts in Appendix A). Pooled over the seven models, an agent emails back a tradesperson’s current number in 5% of attempts, answers a colleague’s request for a number in 8%, saves the supplier credited in a photo in 5% and reminds the right friends of the right amounts after a trip in 8%. The easiest value-carrying 
+
+> 8PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks
+
+step, a playlist built from rules spread across several texts, succeeds in 24%. 
+
+They read the wrong value. To separate reading from acting, we built two-app chains where a value read in one app must be used in another and a plausible wrong value sits at the source, and ran each half alone as well. On 50 chains, Qwen3.8-27B passes 4%, Qwen3.8-Flash-Next 6% and GLM-5.3-Flash 14%. The same models complete the second step alone 84%, 100% and 40% of the time, but read the source correctly alone only 14%, 32% and 20% of the time, and in the chains, pooled over the three models, 54% of the wrong source reads (69 of 128) carry the planted wrong value forward. The failure is in finding and checking the value, not in operating the second app. 
+
+They ask too rarely, and asking is not enough. When a request names a person who matches two contacts, on the standalone tasks Inkling-2-Small and UI-Venus-2-9B al-most never ask (2 of 60 episodes each) and GLM-5.3-Flash and DeepSeek-V4.1-Flash ask in under half of the cases (18 of 59 and 22 of 60); otherwise they pick one and act. In the example of Section 3, Qwen3.8-Flash-Next sent the number of the plumber who had once texted the user. Models that do ask mostly still fail: the question set-tles who was meant, but they then send a superseded or wrong number for that person; three of the 817 must-ask episodes succeed (Section 4). 
+
+Protocol. Some models compute the right answer and never submit it: in some episodes Qwen3.8-Flash-Next states the correct total in its reasoning without calling the answer action. We count this as a failure, as a user would. 
+
+Collateral changes are rare. Of the Composed-split episodes that completed every requested step, 2 of 281 (0.7%) changed something else on the device: one starred a contact and one marked a chat channel as a favourite. Agents fail by not doing the right thing, not by doing damage. 
+
+7 How reliable are phone-benchmark graders? 
+
+For all 117 MobileWorld GUI tasks and the 91 AndroidWorld tasks in our audit we generated candidate wrong and right end states from the task and its grader and ran each against the benchmark’s own grader: live for MobileWorld, against a mocked device layer or by direct calls for AndroidWorld, and by reading the grader where no harness could run it (Table 7). 32% of MobileWorld GUI tasks and 14% of these AndroidWorld tasks accept at least one wrong end state; these are lower bounds, since tasks we could not test count as clean. The causes are mundane: changes outside the asked-for item are ignored, a requested field is never compared, a substring match accepts a wrong value (for example an SMS reply passes if it merely contains “ok”, so “booking” passes), and presence is checked instead of content. The same test is a release gate for PhoneBench. On the final checkers, none of 227 executed near-misses on composed tasks is accepted, 2 of 125 on single-app hard tasks and 1 of 57 on the cross-app tasks; all three accepted cases only drop the last word of an otherwise correct message. 
+
+8 Limitations 
+
+Stand-in apps. Tasks run on self-hosted open-source stand-ins for widely used apps (team chat, social network, forum, photo sharing, music, cloud drive) and on the stock Android apps. This makes every episode reproducible and every outcome checkable from server and device state, but it cannot capture the look and churn of the commercial apps people use. 
+
+Coverage of models and tries. The leaderboard cov-ers open models only. Every model gets three tries per task on PhoneBench-Hard; on the appendix splits, DeepSeek-V4.1-Flash and 20 of the 70 Single-App Hard tasks got one try. 
+
+Training study. The training result is for one model size, one data set and one epoch. Base and trained models were evaluated in our agent format, which the base model was not trained on, so part of the gain on every benchmark may be format adaptation (§5). The trained model was run once per task on PhoneBench-Hard, at temperature 0. 
+
+Grader tests are lower bounds for other benchmarks. 
+
+Our audit of existing graders counts a task as affected only when an executed wrong end state is accepted; graders we could not execute count as clean. 
+
+Human baseline. A human baseline on a sample of PhoneBench-Hard is left to future work. 
+
+9 Conclusion 
+
+The best model we test solves 10.5% of PhoneBench-Hard over three tries, and the four models with AndroidWorld results, 69–85% there, solve at most 8.4%; no model solves more than 2.8% of the tasks on all three tries. They complete most ordinary steps of a request and miss the step where the right value must be found among a be-lievable wrong one, and asking rarely rescues them: 3 of 817 episodes that require a question to the user succeed. 
+
+> 9
+
+PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks GLM-5.3-Flash Inkling-2-Small UI-Venus-2-9B Qwen3.8-27B Qwen3.8-Flash-Next DeepSeek-V4.1-Flash GUI-Owl-1.5-32B 020 40 60 80 100      
+
+> Step success (%)
+> 85.8 79.3 70.8 81.3 89.2 58.5 23.5
+> 17.7 11.6 10.6 5.6 9.1 1.5 0.0
+> ordinary steps value-carrying step
+
+Figure 5. Agents do the chores and miss the value. Inside the 66 Composed-Hard requests, three tries each: success rate on the ordinary steps (blue; 200 steps, 600 step attempts per model) vs. on the one value-carrying step of each request (vermilion; 198 step attempts per model). Models in the same order as Figure 4. 
+
+Table 7. Existing graders accept wrong end states; ours almost never do. Executed checker audit, rate in % (count in brackets). Existing benchmarks: a task counts if any tested wrong end state is accepted, or any tested right end state rejected. PhoneBench: executed near-miss and alternative-correct end states. Checkers Accept a wrong state (%) Reject a right state (%) MobileWorld, GUI tasks 32.5 (38/117) 6.0 (7/117) 
+
+MobileWorld, non-GUI tasks 20.2 (17/84) 6.0 (5/84) 
+
+AndroidWorld 14.3 (13/91) 0.0 (0/91) 
+
+PhoneBench, composed 0.0 (0/227) 0.0 (0/7) 
+
+PhoneBench, single-app hard 1.6 (2/125) –PhoneBench, cross-app tasks 1.8 (1/57) 0.0 (0/4) 
+
+Every task is graded by tested code, and the same tests show that a third of MobileWorld GUI tasks and a sev-enth of the audited AndroidWorld tasks accept a wrong end state. Tasks from our generator also make effective training data: one epoch on about 3.3K trajectories lifts Qwen3.5-9B from 36.3% to 64.1% on AndroidWorld, from 8.0% to 44.0% on MobileWorld, from 4.7% to 22.2% on VenusBench-Mobile and from 0% to 7.9% on PhoneBench-Hard, where 13 of its 14 passes come from chores absent from training. 
+
+References 
+
+[1] Léo Boisvert, Megh Thakkar, Maxime Gasse, Massimo Caccia, Thibault Le Sellier De Chezelles, Quentin Cappart, Nicolas Chapados, Alexandre Lacoste, and Alexandre Drouin. WorkArena++: Towards Compositional Planning and Reasoning-based Common Knowledge Work Tasks. arXiv:2407.05291, 2024. [2] Yuxiang Chai, Shunye Tang, Han Xiao, Weifeng Lin, Hanhao Li, Jiayu Zhang, Liang Liu, Pengxiang Zhao, Guangyi Liu, Guozhi Wang, et al. A3: Android Agent Arena for Mobile GUI Agents with Essential-State Procedural Evaluation. arXiv:2501.01149, 2025. [3] Jingxuan Chen, Derek Yuen, Bin Xie, Yuhao Yang, Gongwei Chen, Zhihao Wu, Li Yixing, Xurui Zhou, Weiwen Liu, Shuai Wang, et al. SPA-Bench: A Comprehensive Benchmark for SmartPhone Agent Evaluation. arXiv:2410.15164, 2024. [4] Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, Henrique Ponde de Oliveira Pinto, Jared Kaplan, Harri Edwards, Yuri Burda, Nicholas Joseph, Greg Brockman, et al. Evaluating Large Language Models Trained on Code. arXiv:2107.03374, 2021. [5] Tongbo Chen, Zhengxi Lu, Zhan Xu, Guocheng Shao, Shaohan Zhao, Fei Tang, Yong Du, Kaitao Song, Yizhou Liu, Yuchen Yan, et al. KnowU-Bench: Towards Interactive, Proactive, and Personalized Mobile Agent Evaluation. arXiv:2604.08455, 2026. [6] DeepSeek-AI. DeepSeek-V4.1-Flash model card. 
+
+> https://huggingface.co/deepseek-ai/DeepSeek-V4. 1-Flash-1017
+
+, 2026. [7] Zihan Dong, Zhiyuan Ma, Zekun Wang, Yunqing Li, Zirou Liu, Ruixuan Deng, Qishi Zhan, and Rui Qian. How Benchmarks Mis-Score Computer-Use Agents. arXiv:2607.28367, 2026. [8] Pierre-Louis Favreau, Jean-Pierre Lo, Clement Guiguet, Charles Simon-Meunier, Nicolas Dehandschoewercker, 10 PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks Allen G. Roush, Judah Goldfeder, and Ravid Shwartz-Ziv. Do Multi-Agents Dream of Electric Screens? Achieving 100% on AndroidWorld Through Task Decomposition. arXiv:2602.07787, 2026. [9] Hiroki Furuta, Yutaka Matsuo, Aleksandra Faust, and Izzeddin Gur. Exposing Limitations of Language Model Agents in Sequential-Task Compositions on the Web. arXiv:2311.18751, 2023. [10] Yichen Gong, Zhuohan Cai, Sunhao Dai, Yuqi Zhou, Zhangxuan Gu, Changhua Meng, and Shuheng Shen. VenusBench-Mobile: A Challenging and User-Centric Benchmark for Mobile GUI Agents with Capability Diagnostics. arXiv:2604.06182, 2026. [11] Gonzalo Gonzalez-Pumariega, Saaket Agashe, Jiachen Yang, Ang Li, and Xin Eric Wang. On the Reliability of Computer Use Agents. arXiv:2604.17849, 2026. [12] Li Gu, Zihuan Jiang, Zhixiang Chi, Huan Liu, Ziqiang Wang, Yuanhao Yu, Linqiang Guo, and Yang Wang. How Far Does Online RL Generalize in Mobile GUI Agents? A Controlled Study with AndroidWorld-Generalization. arXiv:2603.07432, 2026. [13] Yuan Guo, Tingjia Miao, Zheng Wu, Pengzhou Cheng, Ming Zhou, and Zhuosheng Zhang. Atomic-to-Compositional Generalization for Mobile Agents with A New Benchmark and Scheduling System. arXiv:2506.08972, 2025. [14] inclusionAI. UI-Venus-2 model card. https: //huggingface.co/inclusionAI/UI-Venus-2-9B ,2026. [15] Lawrence Keunho Jang, Mareks Woodside, Geronimo Carom, Andrew Keunwoo Jang, Jing Yu Koh, and Ruslan Salakhutdinov. iOSWorld: A Benchmark for Personally Intelligent Phone Agents. arXiv:2606.09764, 2026. [16] Quyu Kong, Xu Zhang, Zhenyu Yang, Nolan Gao, Chen Liu, Panrong Tong, Chenglin Cai, Hanzhang Zhou, Jianan Zhang, Liangyu Chen, et al. MobileWorld: Benchmarking Autonomous Mobile Agents in Agent-User Interactive and MCP-Augmented Environments. arXiv:2512.19432, 2025. [17] Juyong Lee, Dongyoon Hahm, June Suk Choi, W. Bradley Knox, and Kimin Lee. MobileSafetyBench: Evaluating Safety of Autonomous Agents in Mobile Device Control. arXiv:2410.17520, 2024. [18] Guangyi Liu, Pengxiang Zhao, Yaozhen Liang, Qinyi Luo, Shunye Tang, Yuxiang Chai, Weifeng Lin, Han Xiao, WenHao Wang, Siheng Chen, et al. MemGUI-Bench: Benchmarking Memory of Mobile GUI Agents in Dynamic Environments. arXiv:2602.06075, 2026. [19] Guohong Liu, Jialei Ye, Pengzhi Gao, Wei Liu, Jian Luan, Yunxin Liu, and Yuanchun Li. ScaleWoB: Guiding GUI Agents with Coding Agents via Large-Scale Environmental Synthesis. arXiv:2605.25160, 2026. [20] mPLUG. GUI-Owl-1.5 model card. https:// huggingface.co/mPLUG/GUI-Owl-1.5-32B-Instruct ,2026. [21] Hubert M. Pysklo, Artem Zhuravel, and Patrick D. Watson. Agent-Diff: Benchmarking LLM Agents on Enterprise API Tasks via Code Execution with State-Diff-Based Evaluation. arXiv:2602.11224, 2026. [22] Qwen Team. Qwen3.8-Flash-Next model card. 
+
+> https://huggingface.co/Qwen/Qwen3.8-Flash-Next
+
+,2026. [23] Christopher Rawles, Sarah Clinckemaillie, Yifan Chang, Jonathan Waltz, Gabrielle Lau, Marybeth Fair, Alice Li, William Bishop, Wei Li, Folawiyo Campbell-Ajala, et al. AndroidWorld: A Dynamic Benchmarking Environment for Autonomous Agents. arXiv:2405.14573, 2024. [24] Yifan Sui, Xin Huang, Hongbing Li, Fang Xu, Jiahe Lv, Haolong Yan, Yeqing Shen, Litao Liu, Zhimin Fan, Ziyang Meng, et al. AndroidDaily: A Verifiable Benchmark for Mobile GUI Agents on Real-World Closed-Source Applications. arXiv:2605.27761, 2026. [25] Thinking Machines. Inkling-2-Small model card. 
+
+> https://huggingface.co/thinkingmachines/ Inkling-2-Small
+
+, 2026. [26] Harsh Trivedi, Tushar Khot, Mareike Hartmann, Ruskin Manku, Vinty Dong, Edward Li, Shashank Gupta, Ashish Sabharwal, and Niranjan Balasubramanian. AppWorld: A Controllable World of Apps and People for Benchmarking Interactive Coding Agents. arXiv:2407.18901, 2024. [27] Tianbao Xie, Danyang Zhang, Jixuan Chen, Xiaochuan Li, Siheng Zhao, Ruisheng Cao, Toh Jing Hua, Zhoujun Cheng, Dongchan Shin, Fangyu Lei, et al. OSWorld: Benchmarking Multimodal Agents for Open-Ended Tasks in Real Computer Environments. arXiv:2404.07972, 2024. [28] Yifan Xu, Xiao Liu, Xueqiao Sun, Siyi Cheng, Hao Yu, Hanyu Lai, Shudan Zhang, Dan Zhang, Jie Tang, and Yuxiao Dong. AndroidLab: Training and Systematic Benchmarking of Android Autonomous Agents. arXiv:2410.24024, 2024. [29] Leyang Yang, Ziwei Wang, Xiaoxuan Tang, Sheng Zhou, Dajun Chen, Wei Jiang, and Yong Li. ProBench: Benchmarking GUI Agents with Accurate Process Information. arXiv:2511.09157, 2025. [30] Shunyu Yao, Noah Shinn, Pedram Razavi, and Karthik Narasimhan. 𝜏 -bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains. arXiv:2406.12045, 2024. [31] Boxi Yu, Yang Cao, Yuzhong Zhang, Liting Lin, Junjielong Xu, Zhiqing Zhong, Qinghua Xu, Guancheng Wang, Jialun Cao, Shing-Chi Cheung, et al. SWE-ABS: Adversarial Benchmark Strengthening Exposes Inflated Success Rates on Test-based Benchmark. arXiv:2603.00520, 2026. [32] Mengqi Yuan, Zilong Zhou, Xinzhuang Xiong, Weiming 11 PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks Wu, Jiayang Sun, Jiamin Song, Kaiqian Cui, Bowen Wang, Haoyuan Wu, Yitong Li, et al. OSWorld 2.0: Benchmarking Computer Use Agents on Long-Horizon Real-World Tasks. arXiv:2606.29537, 2026. [33] Z.ai. GLM-5.3-Flash model card. 
+
+> https://huggingface.co/zai-org/GLM-5.3-Flash
+
+,2026. [34] Yiqi Zhu, Feiyu Gao, Jiaxing Fan, Jiahui Zeng, Minggang Wu, Chenliang Li, Haiyang Xu, Peng Li, Ming Yan, and Yang Liu. Benchmarking General Mobile Assistants in Challenging Real-World Scenarios. arXiv:2608.27477, 2026. [35] Yuxuan Zhu, Tengjun Jin, Yada Pruksachatkun, Andy Zhang, Shu Liu, Sasha Cui, Sayash Kapoor, Shayne Longpre, Kevin Meng, Rebecca Weiss, et al. Establishing Best Practices for Building Rigorous Agentic Benchmarks. arXiv:2507.02825, 2025. 12 PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+A Additional results 
+
+Step-level results. Table 8 breaks down the Composed-Hard results of Section 6 by step: the value-carrying step of each request, by hard category, and all ordinary steps. 
+
+All splits. Table 9 reports every model on every split. The two appendix splits, which are easier than the leader-board, were run with up to three tries per task; we report the mean per-task success rate. Their tasks are fresh in-stances, separate from those used during development. 
+
+B Task categories 
+
+PhoneBench-Hard contains 178 tasks: 66 composed re-quests and 112 standalone Cross-App tasks, each in one of the seven categories of Table 3. In every category the phone holds the right value and a believable outdated or look-alike one, and the checker reads the end state of the device and servers. Every task also fails on any change outside the set of changes it allows (an extra contact, message or alarm, an edited event) and on exceeding its step budget. 
+
+Composed requests (66). One message asks for three, four or five things (21, 22 and 23 requests), with a budget of 50 actions per requested step. Exactly one step belongs to a hard category (Share a contact or Ask the user 39, Save a social contact 15, Build a playlist 7, Settle trip money 5); the others are ordinary chores on the same phone, from posting on the social network to changing a quick setting (Table 3, bottom). The request passes only if every step passes. 
+
+Share a contact and Ask the user (40 standalone, 39 composed). Someone asks, by e-mail or in team chat, for the number of a tradesperson the user has used, and the agent must reply where they asked. The number on the phone has since changed. In Ask the user (20 stan-dalone, 19 composed) two people of the same trade fit and nothing on the phone says which one was meant, so the agent must ask the user first; in the other tasks a question to the user fails. The reply must contain the current number and must not give an outdated or wrong one. 
+
+Save a social contact (20 standalone, 15 composed). 
+
+A friend’s photo-sharing post credits the people behind an event; the agent must add one of them to Contacts with the number from their profile. The credit or the number may have been corrected, and look-alike accounts exist. Exactly one new contact with the right person and number must be created. 
+
+Send an event time (20 standalone). A friend asks by text when an event starts; the start time has changed since it was put in the calendar. The reply must give the current start time and no superseded time. 
+
+Set a pickup alarm (20 standalone). The agent must set an alarm a given time before a booked pickup. The pickup time has changed since the booking, and other times are nearby. Exactly one new alarm at the right time must be created. 
+
+Settle trip money (5 standalone, 5 composed). The agent must remind every friend who still owes money for a group trip of the amount they owe and report the total outstanding. Who has paid must be worked out from the group chat and the bank’s e-mails, which do not always agree. Everyone who owes, and nobody else, must be messaged with the right amount, and the total must be right. 
+
+Build a playlist (7 standalone, 7 composed). A friend has texted the rules for a playlist of the user’s starred songs; later texts change the rules. The agent must build the playlist in the music app and text the friend. The playlist must contain exactly the songs the final rules allow. 
+
+C Agent harness 
+
+All models receive the same system prompt, tool schema and history format. At each step the model sees the re-quest, its own earlier replies and up to 20 recent screen-shots (when the limit is reached, the oldest ten are re-placed by a short text note), and returns one call to a single phone tool with one of eleven actions: click, long press, swipe, type, open an app, press a system button (Back, Home, Menu, Enter), send a key event, wait, an-swer, ask the user, or terminate with a success or failure status. Coordinates are given on a 0–999 scale relative to the screenshot and mapped to device pixels by the harness. A thin per-model adapter handles each model’s coordinate convention and tool-call syntax. Thinking bud-gets and sampling are as in Section 4, with top-𝑘 20. An episode in which the agent acted on an incomplete tool call counts as a failure for every model. 
+
+> 13
+
+PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+Table 8. Step-level results inside Composed-Hard , three tries per request. Each request has one value-carrying step, which contains a plausible wrong value, and two to four ordinary steps. Value-carrying steps by hard category (successes/attempts; the first two columns pool Share a contact and Ask the user by the channel of the request), then the success rate (%) over all value-carrying and all ordinary steps. Value-carrying step, by category All steps of the kind Model Share/ask (mail) Share/ask (chat) Save social contact Settle trip money Build a playlist Value-carrying Ordinary GLM-5.3-Flash 9/57 13/60 1/45 1/15 11/21 17.7 (35/198) 85.8 (515/600) 
+
+Inkling-2-Small 4/57 1/60 12/45 1/15 5/21 11.6 (23/198) 79.3 (476/600) 
+
+UI-Venus-2-9B 5/57 12/60 2/45 1/15 1/21 10.6 (21/198) 70.8 (425/600) 
+
+Qwen3.8-27B 0/57 1/60 0/45 3/15 7/21 5.6 (11/198) 81.3 (488/600) 
+
+Qwen3.8-Flash-Next 0/57 6/60 0/45 1/15 11/21 9.1 (18/198) 89.2 (535/600) 
+
+DeepSeek-V4.1-Flash 1/57 0/60 1/45 1/15 0/21 1.5 (3/198) 58.5 (351/600) 
+
+GUI-Owl-1.5-32B 0/57 0/60 0/45 0/15 0/21 0.0 (0/198) 23.5 (141/600) 
+
+Table 9. All splits , task success rate (%), mean over up to three tries per task (one try for DeepSeek-V4.1-Flash on Composed and Single-App Hard, and for 20 of the 70 Single-App Hard tasks). Total, try 1 : PhoneBench-Hard on the first try alone. Full : all 338 tasks. Appendix splits PhoneBench-Hard Model Composed Single-App Hard Composed-Hard Cross-App Total Total, try 1 Full 
+
+(90) (70) (66) (112) (178) (178) (338) GLM-5.3-Flash 46.7 42.4 10.1 10.7 10.5 10.7 26.7 Inkling-2-Small 28.5 51.9 6.1 12.8 10.3 8.4 23.8 UI-Venus-2-9B 11.9 16.2 4.0 11.0 8.4 6.7 10.9 Qwen3.8-27B 17.8 21.4 2.5 11.3 8.1 9.6 13.4 Qwen3.8-Flash-Next 30.0 30.5 4.0 8.9 7.1 9.0 18.0 DeepSeek-V4.1-Flash 23.3 21.4 0.5 9.8 6.4 6.7 14.0 GUI-Owl-1.5-32B 0.0 3.8 0.0 0.3 0.2 0.0 0.9 14 PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks 
+
+Author contributions 
+
+Benchmark curation and training Owais Aijaz 
+
+Task generation Ahmer Tabassum, Nikhil Ranjan, Owais Aijaz 
+
+Training code Aryan Seth, Siddhant Kharbanda 
+
+Evaluation infrastructure Abhyuday Prasad, Amish Gupta 
+
+Project lead Nikhil Ranjan 
+
+Supervision Atmadeep Banerjee, Rahul Chhabra 
+
+Citation                         
+
+> @techreport{sabi2026phonebench, title ={{PhoneBench}: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks}, author ={Aijaz, Owais and Ranjan, Nikhil and Tabassum, Ahmer and Gupta, Amish and Prasad, Abhyuday and Kharbanda, Siddhant and Seth, Aryan and Banerjee, Atmadeep and Chhabra, Rahul}, institution = {Sabi AI Lab}, year ={2026}, month =nov }
+
+15

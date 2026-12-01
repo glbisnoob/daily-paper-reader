@@ -1,0 +1,89 @@
+{
+  "date": "20261201",
+  "date_label": "2026-11-30 06:00 ~ 2026-12-01 06:00 (UTC+8)",
+  "generated_at": "2026-12-01 10:30:22 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.41263v1",
+      "route": "202612/01/2611.41263v1-tutorialgui-towards-generalizable-gui-agents-via-tutorial-driven-skill-learning",
+      "title": "TutorialGUI: Towards Generalizable GUI Agents via Tutorial-Driven Skill Learning",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "免训练GUI智能体通过教程驱动技能学习泛化到陌生应用",
+      "first_seen_at": "2026-12-01 10:30:22 UTC",
+      "updated_at": "2026-12-01 10:30:22 UTC"
+    },
+    {
+      "paper_id": "2611.41383v1",
+      "route": "202612/01/2611.41383v1-phonebench-phone-agents-ace-existing-benchmarks-but-fail-everyday-tasks",
+      "title": "PhoneBench: Phone Agents Ace Existing Benchmarks but Fail Everyday Tasks",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向手机 GUI 智能体的跨应用日常任务基准与代码化评测",
+      "first_seen_at": "2026-12-01 10:30:22 UTC",
+      "updated_at": "2026-12-01 10:30:22 UTC"
+    },
+    {
+      "paper_id": "2611.41659v1",
+      "route": "202612/01/2611.41659v1-time-to-ground-can-gui-grounding-match-human-efficiency",
+      "title": "Time to Ground: Can GUI Grounding Match Human Efficiency?",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "以人类效率为参照的 GUI 定位效率基准",
+      "first_seen_at": "2026-12-01 10:30:22 UTC",
+      "updated_at": "2026-12-01 10:30:22 UTC"
+    },
+    {
+      "paper_id": "2611.41444v1",
+      "route": "202612/01/2611.41444v1-beyond-static-gui-agent-evolving-llm-based-gui-testing-via-dynamic-memory",
+      "title": "Beyond Static GUI Agent: Evolving LLM-based GUI Testing via Dynamic Memory",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "基于LLM理解截图并生成动作的GUI智能体",
+      "first_seen_at": "2026-12-01 10:30:22 UTC",
+      "updated_at": "2026-12-01 10:30:22 UTC"
+    },
+    {
+      "paper_id": "2611.40408v1",
+      "route": "202612/01/2611.40408v1-pushing-the-error-frontier-recursive-self-improvement-of-long-horizon-agents-via-frontier-aligned-self-distillation",
+      "title": "Pushing the Error Frontier: Recursive Self-Improvement of Long-Horizon Agents via Frontier-Aligned Self-Distillation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "以前沿对齐自蒸馏训练长时程网页与浏览器智能体",
+      "first_seen_at": "2026-12-01 10:30:22 UTC",
+      "updated_at": "2026-12-01 10:30:22 UTC"
+    }
+  ]
+}

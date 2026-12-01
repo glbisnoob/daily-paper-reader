@@ -1,0 +1,1842 @@
+TUTORIALGUI:
+TOWARDS
+GENERALIZABLE
+GUI
+AGENTS VIA TUTORIAL-DRIVEN SKILL LEARNING
+Shuxuan Fu1,2, Qi Yao3, Gaorong Liang1,2, Jianqiang Huang1,2,*, Baisheng Lai1,2,*
+1Computer Network Information Center, Chinese Academy of Sciences
+2University of Chinese Academy of Sciences
+3Alibaba Group
+*Corresponding authors.
+ABSTRACT
+GUI agents have made rapid progress in operating general-purpose software, yet
+they struggle to generalize to unfamiliar specialized applications due to limited
+application-specific knowledge and operational experience. Collecting data and
+fine-tuning agents for each application is costly and difficult to scale to long-
+tail applications. Official tutorials provide a readily available source of domain
+knowledge and procedural guidance, but they are human-oriented and cover only
+a subset of application capabilities. To address these limitations, we introduce
+TutorialGUI, a training-free framework that transforms official tutorials into ex-
+ecutable, reusable skills for GUI agents through an iterative Replay–Exploration
+loop. Starting from tutorial-derived candidate skills, Replay completes and refines
+their procedures through real GUI execution and verifies whether they achieve
+the intended effects. Exploration builds on verified anchor skills to discover new
+candidate skills via three exploration directions: forward, backward, and lateral.
+The Replay-Exploration loop can run multiple iterations, progressively extending
+skills beyond the original tutorials. The resulting skills and associated Knowledge
+Cards can be retrieved and reused by different GUI agents without updating the
+model parameters. On six ScienceBoard applications, multimodal TutorialGUI
+improves task success by an average of 19.45 percentage points across three ex-
+ecutor models over the same models without tutorial resources (Vanilla). These
+results support tutorial-driven skill learning as an effective approach to improv-
+ing GUI agents’ generalization to specialized applications without per-application
+fine-tuning.
+1
+INTRODUCTION
+GUI agents have made rapid progress in interacting with general-purpose applications. Native mod-
+els such as UI-TARS (Qin et al., 2025) improve perception, reasoning, and action generation through
+large-scale interaction data and iterative training, while benchmarks such as OSWorld (Xie et al.,
+2024) support evaluation in real desktop environments. Despite this progress, unfamiliar special-
+ized applications remain challenging: agents may lack the application-specific knowledge needed
+to select tools, configure parameters, and follow specialized workflows (Xie et al., 2026; Sun et al.,
+2026). Application-specific training can help address this gap (Sun et al., 2025a), but repeatedly
+collecting data and updating models introduces adaptation and maintenance costs, limiting scala-
+bility to long-tail applications. This motivates complementary approaches that acquire application
+knowledge and operational experience without per-application fine-tuning.
+Scientific software provides a concrete setting for studying this challenge. The tasks in these applica-
+tions require understanding domain-specific objects, parameter semantics, and operational precon-
+ditions while executing multi-step procedures with strict dependencies (Sun et al., 2026). Successful
+execution therefore requires both conceptual understanding and procedural knowledge: agents must
+understand what application-specific concepts mean, when particular operations are appropriate,
+and how to carry them out in the correct sequence. These complementary forms of knowledge are
+important for reliable interaction with unfamiliar specialized applications.
+1
+arXiv:2611.41263v1  [cs.AI]  30 Nov 2026
+
+
+Official Tutorials
+TutorialGUI
+Documentation
+Web tutorials
+Step-by-step
+examples
+FAQ / Q&A
+Challenges:
+ 
+ 
+Incomplete trajectories 
+ 
+ 
+Limited coverage
+“I can read it, 
+But how can I use it?”
+Replay
+Exploration
+Anchor 
+verified 
+skill
+Training-free • Shared across GUI agents
++
++
++
++
+“Now I know 
+what to do!”
+Verified skill
+Candidate skill
+Skill Library
+Candidates to Replay for verification
+Towards Generalizable GUI Agents via Tutorial-Driven Skill Learning
+Complete, verify and 
+refine candidate skills
+Explore new candidates in 
+forward, backward and lateral
+ScienceBoard
+Mean task success across six applications (%)
+Vanilla
+TutorialGUI-MM
+GPT-5.5
+19.92
+48.19
+Kimi-K2.5
+9.17
+24.29
+Qwen3.8-Max
+30.36
+45.32
+Average gain over Vanilla
++19.45 percentage points
+Figure 1: TutorialGUI turns official tutorials into reusable skills through Replay and Exploration,
+improving GUI agents’ performance on scientific software without parameter updates.
+Official tutorials offer a readily available source of such knowledge through functional explanations
+and procedural examples. Existing work has explored synthesizing training trajectories from web
+tutorials (Xu et al., 2025) and extracting video demonstrations for inference-time guidance (Liu
+et al., 2025). Turning tutorials into reusable skills poses two challenges: executability and coverage.
+First, ensuring executability requires more than extracting a sequence of steps. Tutorials written for
+human users may omit intermediate actions or assume prerequisite states; the extracted procedures
+therefore need to be completed and verified in the actual application. Second, extending coverage
+requires discovering operations beyond those demonstrated in tutorials. Since tutorials typically
+cover selected workflows, extraction alone leaves related operations and alternative procedures un-
+explored.
+To address these challenges, we introduce TutorialGUI, a training-free framework that organizes
+tutorial-derived procedures and application knowledge into a shared external library. It extracts exe-
+cutable and extended skills describing operational procedures and Knowledge Cards providing static
+knowledge, such as tool functionality and parameter semantics. At the core of skill acquisition is a
+Replay–Exploration loop that improves skill executability and expands skill coverage. Replay uses
+real GUI execution to complete missing steps, refine candidate procedures, and verify their intended
+effects. Exploration uses verified skills as anchors to explore new candidate skills in forward, back-
+ward and lateral directions. The Replay-Exploration loop can run multiple iterations, progressively
+extending skills beyond the original tutorials. During task execution, different GUI agents retrieve
+relevant skills and Knowledge Cards as contextual augmentation, without parameter updates.
+On scientific software tasks in ScienceBoard (Sun et al., 2026), multimodal TutorialGUI improves
+task success rates by an average of 19.45 percentage points across multiple models over the cor-
+responding Vanilla models. These results demonstrate the effectiveness of the overall framework in
+supporting scientific software use through tutorial-driven knowledge and skill acquisition without
+model fine-tuning.
+Our main contributions are as follows:
+• We introduce TutorialGUI, a training-free framework that transforms official tutorials
+into reusable operational skills and Knowledge Cards capturing non-procedural application
+knowledge. These resources form a shared external library reusable across GUI agents to
+improve generalization to unfamiliar specialized applications without per-application fine-
+tuning.
+• We propose a Replay-Exploration loop to improve skill executability and expand skill
+coverage. Replay completes, refines, and verifies candidate procedures through real GUI
+execution, while Exploration builds on verified skills to explore in forward, backward and
+lateral directions to discover new skills beyond the original tutorials.
+• We evaluated TutorialGUI across multiple open- and closed-source models on Sci-
+enceBoard, with the multimodal configuration improving average task success by 19.45
+percentage points over the corresponding Vanilla models.
+2
+
+
+2
+RELATED WORK
+2.1
+GUI AGENTS
+GUI agents aim to accomplish user goals by interpreting interface observations and executing se-
+quences of actions. Benchmarks including OSWorld (Xie et al., 2024; Yuan et al., 2026), Windows
+Agent Arena (Bonatti et al., 2024), and MacArena (Muryn et al., 2026) evaluate this ability in real
+desktop environments, while models such as UI-TARS (Qin et al., 2025; Wang et al., 2025) and
+Mobile-Agents (Xu et al., 2026) advance GUI perception and action generation. Successful task
+execution requires these capabilities to be coordinated across a workflow: agents must select appro-
+priate operations, track changes in application state, and determine how intermediate results support
+subsequent steps.
+2.2
+GUI AGENTS FOR SCIENTIFIC SOFTWARE
+Operating scientific software requires agents to understand domain-specific tools, parameter seman-
+tics, and workflow dependencies. ScienceBoard (Sun et al., 2026) provides a benchmark for eval-
+uating agents on such scientific workflows. Training-based approaches acquire application-specific
+capabilities from interaction data (Fan et al., 2025; Liu et al., 2026a;b). For example, SEAgent (Sun
+et al., 2025b) combines autonomous exploration with reinforcement learning, while CODA (Sun
+et al., 2025a) trains scientific-software planners through reinforcement learning and supervised fine-
+tuning. TutorialGUI instead uses official tutorials and GUI interaction to build a reusable external
+library of application knowledge and operational skills, keeping model parameters fixed.
+2.3
+LEARNING FROM TUTORIALS FOR GUI AGENTS
+Software tutorials provide procedural knowledge and demonstrations that GUI agents can learn
+from. One line of work converts these resources into training supervision. AgentTrek (Xu et al.,
+2025) extracts tasks and instructions from web tutorials and generates training trajectories through
+guided replay in real environments. Subsequent work scales tutorial-based supervision by identi-
+fying interaction steps and aligning them with screen observations to construct large-scale train-
+ing corpora across diverse applications (Zhang et al., 2026; Lu et al., 2026; Xiong et al., 2026).
+OS-Wizard (Liu et al., 2026c) uses tutorials to guide branching from saved interface states, collect-
+ing trajectories of GUI actions and application-native commands for supervised fine-tuning.
+Another line of work uses tutorial-derived knowledge as external context during task execution.
+GUIDE (Xie et al., 2026) extracts planning and grounding knowledge from tutorial videos, while
+other methods convert videos into demonstration trajectories that agents consult during execution
+(Liu et al., 2025; Song et al., 2026). WebLearner (Long et al., 2026) further trains agents to retrieve
+and apply multimodal tutorials. RAG-PolicyJudge (Nguyen et al., 2026) conditions both its action
+proposals and the judge’s choice among them on a task-specific multimodal tutorial.
+Several recent approaches also extract skills from instructional resources, yet they differ notably
+from TutorialGUI. TutorialGUI builds around a Replay–Exploration loop: it refines individual skills
+and continually expands the skill library through interaction with the real environment. In contrast,
+MMG2Skill (Che et al., 2026) revises guide-derived skills across repeated attempts at the same task,
+without a separate stage for exploring new operations. VisualSkill (Jiang et al., 2026) uses free and
+trajectory-targeted UI exploration to enrich its guides with screenshots, without requiring a separate
+replay check for each procedure. Resource2Skill (Fan et al., 2026) expands its library by searching
+for additional source material and distilling new skills from it, rather than discovering skills through
+in-environment interaction.
+3
+METHOD
+TutorialGUI extracts candidate skills and Knowledge Cards from official tutorials. Its Replay–
+Exploration loop refines and verifies candidate procedures through GUI interaction, then uses veri-
+fied skills in the Skill Graph to discover further candidates. The resulting library provides retrievable
+context for downstream agents. Figure 2 provides an overview.
+3
+
+
+2
+3
+Tutorial Extraction
+Replay–Explore Loop
+Downstream Evaluation
+Official Tutorials
+PDF
+VLM Extraction
+Concepts & Background
+Candidate Skills
+Goals & Procedures
+Candidate Skills
+From Tutorials or Exploration
+Exploration
+Verified Skill
+Backward
+Forward
+Lateral
+Skill Graph
+Dependencies & Exploration
+Candidate
+Verified
+Dependency
+Exploration
+Prerequisite
+setup
+Replay
+Draft
+Live GUI
+Verified
+Update & Refine
+Verified Skills
+Replay-Verified Procedures
+Knowledge
+Cards
+Verified Skills
+Task
+Selector
+Executor
+Actions
+Live screenshots
+Real Scientific
+Environment
+1
+A
+B
+C
+D
+Add to
+Guide
+Knowledge Cards
+Figure 2: Overview of TutorialGUI. Official tutorials provide candidate skills and Knowledge Cards.
+Replay refines and verifies candidates through GUI execution, while Exploration proposes related
+candidates from verified skills. The resulting resources are frozen before evaluation and selected as
+context for downstream agents without parameter updates.
+3.1
+TUTORIAL-BASED SKILL AND KNOWLEDGE EXTRACTION
+Given an application’s official tutorials, a vision-language model (VLM) reads their text and images
+subsection by subsection. It extracts operational procedures as candidate skills and complementary
+knowledge as Knowledge Cards, organizing the candidate skills into a graph.
+Candidate skills.
+The skills defined in this work are anchored to an operational goal.
+Oper-
+ational procedures for different goals are extracted as distinct skills.
+We formulate a skill as
+s = ⟨d, P, Θ, A, Q⟩, where d describes the goal, P specifies preconditions that may be established
+by other skills, Θ defines the parameter schema for reuse with different inputs, A describes the oper-
+ational procedure, and Q specifies expected effects. For example, a KAlgebra plotting skill can bind
+its expression parameter to ln(x) or sin(2x), reusing the procedure for different inputs. We prompt
+a VLM to extract these fields from tutorials, yielding an initial candidate set S0 = {si}. Replay
+further refines these candidates to resolve omitted operational details and ambiguous preconditions.
+Skill Graph. We organize relationships among skills in a continuously updated Skill Graph. Nodes
+represent individual skills, and edges capture two types of relationships: execution dependencies
+and exploration relations. Execution dependency edges are determined by skill preconditions and
+guide the execution order during Replay. Exploration edges link newly discovered candidates to
+their anchor skills, recording how the library expands through Exploration.
+Knowledge Cards. Beyond the operational procedures for each function, a GUI agent requires
+essential background knowledge to operate the application correctly. We therefore extract non-
+executable knowledge records from tutorials to form Knowledge Cards, which contain software-
+related concepts, functional explanations, applicability conditions, and interface knowledge. Knowl-
+edge Cards can also be retrieved to augment the context of the GUI agent, and remain fixed after
+extraction.
+3.2
+REPLAY: EXECUTION, VERIFICATION, AND REFINEMENT
+Replay establishes whether a candidate procedure can achieve its intended effect and uses the re-
+sulting execution evidence to refine it. Guided by dependency relations in the Skill Graph, Replay
+selects a candidate skill si = ⟨di, Pi, Θi, Ai, Qi⟩. A dependency identifies a procedure for estab-
+lishing a required precondition; it does not imply that the current GUI state already satisfies that
+precondition.
+4
+
+
+(a) Anchor
+Set surface style to Solid
+(b) Forward
+Adjust surface transparency
+(c) Lateral
+Set surface style to Dot
+Figure 3: Exploration from a ChimeraX surface-style anchor: (a) the anchor sets the style to Solid;
+(b) forward exploration considers adjusting surface transparency, with available settings shown; (c)
+lateral exploration considers the alternative Dot style.
+The Execution Agent first checks Pi against the current application state in the environment E and
+performs preparation operations when necessary. It instantiates the parameters in Θi using the re-
+play inputs and current application state, yielding bindings bi, then executes Ai once the required
+preconditions and parameter values are established.
+Replay returns the bindings bi and execution trace τi, including preparation, actions, screenshots,
+and any executor-supplied file probes; a VLM-based postcondition verifier V checks the declared
+effects under these bindings against the execution evidence:
+(bi, τi) = Replay(si, E),
+(1)
+vi = 1[V (Qi, bi, τi) = verified] ∈{0, 1}.
+(2)
+The verifier V returns verified, failed, or inconclusive; the indicator is one only when
+all required postconditions pass. For admission, (bi, τi) refers to the first verified attempt, or the final
+unsuccessful attempt if the Replay budget is exhausted. Admission verifies the observed instance.
+Appendix A.6 tests whether the verification label stays the same when a skill is executed with new
+parameter values.
+After successful verification, refinement records the procedure A⋆
+i and preconditions P ⋆
+i supported
+by that trajectory as s⋆
+i = ⟨di, P ⋆
+i , Θi, A⋆
+i , Qi⟩. Direct Replay of tutorial-derived candidates yields
+S⋆
+0 = {s⋆
+i | si ∈S0, vi = 1}. Candidates with no verified attempt within the Replay budget are not
+admitted and receive no further Replay attempts in subsequent rounds.
+3.3
+EXPLORATION: ITERATIVE SKILL EXPANSION
+Another challenge in extracting skills from tutorials is incomplete coverage: tutorials typically cover
+only selected workflows, leaving many functions and procedures uncovered. Accordingly, we pro-
+pose the Exploration module to discover skills beyond the scope of tutorials. Starting from a verified
+anchor skill s⋆
+i , Exploration considers three directions:
+• Forward exploration identifies downstream operations that consume an object produced by
+the anchor or a state established by it.
+• Backward exploration identifies procedures that establish the anchor’s required inputs or
+preconditions, including missing or alternative preparation paths.
+• Lateral exploration identifies operations with shared inputs, related goals, or neighboring
+functions, including alternative modes or configurations within the same skill family, with-
+out implying an execution dependency.
+Figure 3 illustrates these relations in ChimeraX: starting from an anchor that sets the surface style to
+Solid, forward exploration considers adjusting the surface transparency, while lateral exploration
+considers the alternative Dot surface style.
+5
+
+
+When selecting anchor skills for exploration, verified skills that have not yet been used as explo-
+ration anchors are prioritized. Exploration proposes candidates from these anchors, application
+observations, and relevant tutorial or manual evidence. Candidates remain unverified until Replay
+(Appendix A.7.6).
+For round t ≥1, let S⋆
+t−1 and S⋆
+t denote the verified skill sets at the start and end of the round,
+respectively, and let G denote the current Skill Graph. Candidate generation and the round-level
+verified-set update are summarized as
+Ut = Explore(G, E),
+(3)
+S⋆
+t = S⋆
+t−1 ∪{s⋆
+i | si ∈Ut, vi = 1} .
+(4)
+Here, Explore summarizes successive candidate-generation calls interleaved with Replay, and Ut
+collects all proposals made during the round. Only candidates that pass verification are refined
+and admitted as new records. The graph is updated upon admission, making newly verified skills
+available for subsequent exploration within the same round. Previously verified skills are retained
+unchanged and are not replayed as part of this update. A round ends when the library admits the
+target number of new Replay-verified skills for the application. If Exploration can no longer produce
+a new skill that passes Replay, expansion stops for that application.
+3.4
+SKILL-AUGMENTED TASK EXECUTION
+After resource construction, the resulting skills augment downstream GUI agents.
+Selector. Given the task instruction, the Selector first examines skill summaries and Knowledge
+Card topics and summaries to identify applicable resources. It selects at most two skills and one
+Knowledge Card, which are provided to the Executor as task context. If no resources are suitable,
+the Selector abstains. The Executor binds skill parameters using the task instruction and current
+GUI observations.
+Executor. We use a standard ReAct agent loop for task execution. Each evaluated VLM serves
+as the Executor, using the selected skills and Knowledge Cards as additional context to guide GUI
+actions.
+Text and Multimodal Skills. TutorialGUI supports text and multimodal variants. For Replay-
+verified skills, the multimodal variant supplements the textual record with one final-state image from
+the verified trajectory to limit token overhead. Unverified candidates use original tutorial images
+when available.
+4
+EXPERIMENTS
+We evaluate whether the same tutorial-derived resources help three different GUI agents complete
+scientific tasks. We then use GPT-5.5 to examine which resources account for the gains and how
+task success changes with each round of Exploration.
+4.1
+EXPERIMENTAL SETUP
+We evaluate 169 ScienceBoard tasks (Sun et al., 2026) spanning algebra (KAlgebra), biochemistry
+(ChimeraX), geographic information systems (GRASS GIS), automated theorem proving (Lean 4
+in VS Code), astronomy (Celestia), and scientific documentation (TeXstudio). We run the appli-
+cations in AgentBay sandboxes1 on Ubuntu 22.04 at 1920 × 1080, using ScienceBoard’s software
+configurations and official task evaluators. For each method we run, we average success over three
+independent runs per task, then give each application equal weight in the overall mean. We report
+differences in percentage points (pp). Appendix A.5 gives the variation across runs, and Table 5
+gives the number of tasks per application.
+We run GPT-5.5 (OpenAI, 2026), Kimi-K2.5 (Team et al., 2026), and Qwen3.8-Max (Qwen Team,
+2026) first without tutorial resources (Vanilla) and then with the same frozen library of Knowl-
+edge Cards and skills.
+In TutorialGUI-Text, the model receives the selected resources as text.
+1https://www.alibabacloud.com/help/en/agentbay
+6
+
+
+Table 1: Task success on ScienceBoard (%). Within each foundation-model block, bold marks the
+highest score in each application and in Avg, including ties. Avg weights the reported applications
+equally. Vanilla uses no tutorial resources. ∆is the change in Avg from Vanilla (pp). †Published
+results follow their original protocols.
+Method
+Alg Biochem
+GIS
+ATP Astron
+Doc
+Avg
+∆
+Published trained GUI agents
+CODA Stage-2†
+20.16
+32.23 14.71
+—
+17.05
+— 21.04
+—
+SEAgent (UI-TARS-1.5-7B-DPO)† 21.29
+23.45 10.59
+—
+11.52
+— 16.71
+—
+ScaleCUA (Qwen3.5-9B)†
+67.7
+62.1
+35.3
+19.0
+60.6
+86.7 55.23
+—
+GPT-5.5
+Vanilla
+12.90
+44.83 12.75
+3.85
+20.20 25.00 19.92
+—
+Tutorial RAG
+40.86
+51.72
+8.82
+3.85
+21.21 20.83 24.55
++4.63
+MMG2Skill
+48.39
+50.57 22.55
+3.85
+19.19
+4.17 24.79
++4.87
+VisualSkill
+52.69
+58.62 17.65
+5.13
+27.27 10.42 28.63
++8.71
+Resource2Skill
+29.03
+56.32 23.53
+3.85
+25.25 10.42 24.73
++4.81
+TutorialGUI-Text
+67.74
+74.71 40.20
+5.13
+30.30 27.08 40.86 +20.94
+TutorialGUI-MM
+80.65
+86.21 49.02
+7.69
+34.34 31.25 48.19 +28.27
+Kimi-K2.5
+Vanilla
+10.75
+29.89
+0.98
+0.00
+5.05
+8.33
+9.17
+—
+MMG2Skill
+32.26
+52.87
+9.80
+3.85
+22.22 12.50 22.25 +13.08
+TutorialGUI-Text
+29.03
+40.23 14.71
+7.69
+18.18 20.83 21.78 +12.61
+TutorialGUI-MM
+29.03
+52.87 11.76
+3.85
+23.23 25.00 24.29 +15.12
+Qwen3.8-Max
+Vanilla
+41.94
+60.92 17.65 10.26
+22.22 29.17 30.36
+—
+MMG2Skill
+55.91
+58.62 17.65 11.54
+31.31 37.50 35.42
++5.06
+TutorialGUI-Text
+74.19
+78.16 14.71 12.82
+38.38 31.25 41.59 +11.23
+TutorialGUI-MM
+74.19
+82.76 14.71
+8.97
+45.45 45.83 45.32 +14.96
+TutorialGUI-MM also supplies one reference image for each selected skill when available. Both
+variants observe live GUI screenshots and use the same model to select resources and execute ac-
+tions (Appendix A.2).
+We evaluate MMG2Skill (Che et al., 2026) with all three models in the same environment. With
+GPT-5.5, we also evaluate Tutorial RAG (retrieval over the source tutorials), VisualSkill (Jiang et al.,
+2026), and Resource2Skill (Fan et al., 2026). Table 1 includes published scores for three trained GUI
+agents, CODA Stage-2 (Sun et al., 2025a), SEAgent with UI-TARS-1.5-7B-DPO (Sun et al., 2025b),
+and ScaleCUA with Qwen3.5-9B (Lv et al., 2026). Appendix A.4 details their application coverage
+and evaluation protocols.
+4.2
+MAIN RESULTS
+TutorialGUI achieves substantial gains over Vanilla across all three model families. Table 1
+shows that the text resources alone raise mean success by 20.94 pp for GPT-5.5, 12.61 pp for Kimi-
+K2.5, and 11.23 pp for Qwen3.8-Max over their respective Vanilla scores. With reference images,
+these gains reach 28.27, 15.12, and 14.96 pp, respectively. Most of the improvement for each ex-
+ecutor thus comes from the resources available in the text configuration. The largest improvement
+over Vanilla comes on KAlgebra for GPT-5.5 (12.90% to 80.65%) and Qwen3.8-Max (41.94% to
+74.19%). Kimi-K2.5 gains most on ChimeraX (29.89% to 52.87%).
+TutorialGUI leads the tutorial-based comparisons on GPT-5.5. As shown in Table 1, Tutorial
+RAG raises mean success from 19.92% to 24.55%. MMG2Skill and Resource2Skill obtain similar
+means (24.79% and 24.73%), and VisualSkill reaches 28.63%. TutorialGUI already exceeds these
+7
+
+
+Table 2: Stage-wise ablation of Replay and Exploration with GPT-5.5. Entries are task success rates
+(%). The three tutorial-based settings use the same Knowledge Cards.
+Construction stage
+Alg
+Biochem
+GIS
+ATP
+Astron
+Doc
+Avg
+Vanilla
+12.90
+44.83
+12.75
+3.85
+20.20
+25.00
+19.92
+Candidate
+56.99
+49.43
+6.86
+3.85
+17.17
+20.83
+25.85
+Direct Replay
+59.14
+57.47
+8.82
+3.85
+25.25
+25.00
+29.92
+Replay + Exploration (Full MM)
+80.65
+86.21
+49.02
+7.69
+34.34
+31.25
+48.19
+means with text alone (40.86%). Its multimodal version reaches 48.19% and has the highest suc-
+cess rate among the tutorial-based methods on each of the six applications. With Kimi-K2.5 and
+Qwen3.8-Max, TutorialGUI-MM also achieves higher mean success than MMG2Skill (24.29% ver-
+sus 22.25% and 45.32% versus 35.42%, respectively). On all four applications for which CODA
+Stage-2 (Sun et al., 2025a) and SEAgent (UI-TARS-1.5-7B-DPO) (Sun et al., 2025b) report results,
+TutorialGUI-MM with GPT-5.5 also scores higher than both agents under their respective evalua-
+tion protocols. We attribute part of TutorialGUI’s advantage to its Replay–Exploration loop. Replay
+refines individual procedures through execution in the application, and Exploration uses verified pro-
+cedures to discover additional skills. The stage-wise ablation in Table 2 examines the contribution
+of each stage.
+Gains over Vanilla vary across applications. On GRASS GIS, TutorialGUI-MM raises success from
+12.75% to 49.02%, compared with 23.53% for Resource2Skill, the strongest tutorial-based compar-
+ison on that application. On Lean 4, success rises from 3.85% to only 7.69%. Differences in task
+difficulty, the executor’s capabilities in each domain, and the quality of the available tutorials may
+all contribute to this variation.
+The value of a reference image depends on the application. Adding images to the selected text
+resources improves the six-application mean most for GPT-5.5 (+7.33 pp), followed by Qwen3.8-
+Max (+3.73 pp) and Kimi-K2.5 (+2.51 pp). On ChimeraX, all three executors benefit from images.
+On KAlgebra, GPT-5.5 gains from images, while Kimi-K2.5 and Qwen3.8-Max attain the same
+scores with text alone. On Lean 4, both Kimi-K2.5 and Qwen3.8-Max do better with text alone, and
+Qwen3.8-Max with images falls below its Vanilla score (8.97% versus 10.26%). In total, reference
+images raise success in 12 of the 18 model–application pairs, leave it unchanged in three, and reduce
+it in three.
+4.3
+ABLATION STUDIES
+With GPT-5.5, we examine how Replay and Exploration contribute to the skill library, what Knowl-
+edge Cards and skills each contribute at execution, and how success changes with the number of
+Exploration rounds.
+4.3.1
+STAGE-WISE ABLATION OF REPLAY AND EXPLORATION
+Table 2 follows the same executor through four settings. In the Vanilla setting, the executor acts
+without tutorial resources. Candidate adds the Knowledge Cards and the procedures extracted di-
+rectly from tutorials, with tutorial images where available. Direct Replay replaces these candidates
+with procedures that have been executed, refined, and verified in the GUI, together with reference
+images from those executions. The final setting also includes skills discovered through Exploration
+and admitted by Replay. The Cards and downstream execution budget are fixed across the three
+tutorial-based settings.
+Replay improves the effectiveness of tutorial-derived skills. Using the extracted candidates di-
+rectly raises mean task success from 19.92% (Vanilla) to 25.85% (Candidate). Much of this gain
+comes from KAlgebra, while Candidate scores below Vanilla on GRASS GIS, Celestia, and TeXstu-
+dio. Direct Replay refines the procedures through execution in the GUI and retains those that achieve
+their intended effects. Using these verified skills and their execution images raises mean success
+to 29.92%. The largest gains over Candidate are on Celestia (17.17% to 25.25%) and ChimeraX
+(49.43% to 57.47%).
+8
+
+
+Table 3: Knowledge type ablation with GPT-5.5. Task success (%) is measured with Knowledge
+Cards, verified skills from the final library, or both. Vanilla uses neither.
+Resources at execution
+Alg
+Biochem
+GIS
+ATP
+Astron
+Doc
+Avg
+Vanilla
+12.90
+44.83
+12.75
+3.85
+20.20
+25.00
+19.92
+Card-only
+48.39
+65.52
+31.37
+3.85
+20.20
+25.00
+32.39
+Skill-only (MM)
+64.52
+86.21
+42.16
+5.13
+21.21
+27.08
+41.05
+Cards + skills (Full MM)
+80.65
+86.21
+49.02
+7.69
+34.34
+31.25
+48.19
+500
+700
+900
+467
+567
+667
+757
+837
+897
+957
+997
+997
+Total verified skills
+R0
+R1
+R2
+R3
+R4
+R5
+R6
+R7
+R8
+30
+40
+50
+29.92%
+35.51%
+36.47%
+39.42%
+42.95%
+45.88%
+48.19%
+48.19%
+48.19%
+Exploration round
+GPT-5.5 task success (%)
+Figure 4: Exploration on six ScienceBoard applications with GPT-5.5. The upper panel shows the
+total number of verified skills across applications. The lower panel shows the mean task success
+rate, weighting the six applications equally. R0 denotes Direct Replay.
+Exploration yields substantial gains by expanding the verified skill library beyond the original
+tutorials. Adding related operations that pass Replay grows the library from 467 to 997 verified
+skills. In Table 2, mean task success rises from 29.92% to 48.19%. All six applications improve,
+with the largest gain on GRASS GIS (8.82% to 49.02%).
+4.3.2
+KNOWLEDGE TYPE ABLATION
+Scientific GUI tasks draw on two kinds of knowledge. Knowledge Cards explain domain concepts
+and application behavior, such as why orbital data become outdated in Celestia. Skills provide
+procedural knowledge for GUI operations, such as the steps for fetching a molecular structure by ID
+in ChimeraX. To measure what each contributes, we keep the final library fixed and allow GPT-5.5
+to retrieve Cards alone, skills alone with their available reference images, or both (Table 3).
+Both types of knowledge improve on the Vanilla mean of 19.92%. Cards alone reach 32.39% mean
+success and skills alone reach 41.05%. Together they reach 48.19%. The added value of Cards
+depends on the application. On KAlgebra, supplying Cards alongside skills raises success from
+64.52% to 80.65%. On ChimeraX, skills alone already match the combined result of 86.21%.
+4.3.3
+NUMBER OF EXPLORATION ROUNDS
+Figure 4 tracks library size and downstream task success as we expand the skills available to GPT-
+5.5 in the multimodal setting. Starting from Direct Replay (R0), we run up to eight rounds of
+Exploration, stopping for each application when a round yields no new verified skill.
+Across the six applications, the library grows from 467 verified skills at R0 to 957 at R6, and mean
+task success rises in every round, from 29.92% to 48.19%. Mean success then holds at 48.19%
+through R8. The library continues to grow for one more round, reaching 997 skills at R7 before
+expansion yields no new verified skills at R8. Appendix A.1 gives the success rates and skill counts
+for each application and round (Tables 4 and 5).
+9
+
+
+5
+CONCLUSION
+TutorialGUI uses interaction with the target software to verify procedures extracted from tutorials
+and to explore related operations. GUI agents can then retrieve verified skills alongside Knowledge
+Cards that explain application concepts and behavior. On 169 tasks across six ScienceBoard appli-
+cations, three executors reused the same frozen library without fine-tuning. With visual references,
+their task success improved by an average of 19.45 percentage points over their respective Vanilla
+settings. For GPT-5.5, mean success on these tasks rose from 29.92% after Direct Replay to 48.19%
+by the sixth round of Exploration and then leveled off, one round before the skill library reached its
+final size.
+LIMITATIONS AND FUTURE WORK
+Official tutorials may provide incomplete coverage of application capabilities, which can limit the
+scope of the initial resource library. More extensive Exploration may therefore be needed for appli-
+cations with sparse documentation.
+The exploration study tracks one executor across six applications. On KAlgebra, additional skills
+after R5 yield the same average success on the evaluation tasks. Distinguishing overlap in the skills
+from limits in selection or execution would require a separate analysis.
+REFERENCES
+Rogerio Bonatti, Dan Zhao, Francesco Bonacci, Dillon Dupont, Sara Abdali, Yinheng Li, Yadong
+Lu, Justin Wagle, Kazuhito Koishida, Arthur Bucker, Lawrence Jang, and Zack Hui. Windows
+agent arena: Evaluating multi-modal os agents at scale, 2024. URL https://arxiv.org/
+abs/2409.08264.
+Xinyu Che, Junqi Xiong, Yunfei Ge, Xinping Lei, Shihao Li, Hang Yan, Han Li, Yuanxing Zhang,
+Zhiqi Bai, Jinhua Hao, Ming Sun, Han Li, and Jiaheng Liu. Mmg2skill: Can agents distill in-
+the-wild guides into self-evolving skills?, 2026. URL https://arxiv.org/abs/2606.
+01993.
+Yijia Fan, Zonglin Di, Zimo Wen, Yifan Yang, Mingxi Cheng, Qi Dai, Bei Liu, Kai Qiu, Yue Dong,
+Ji Li, and Chong Luo. Resource2skill: Distilling executable agent skills from human-created
+multimodal resources, 2026. URL https://arxiv.org/abs/2606.29538.
+Yue Fan, Handong Zhao, Ruiyi Zhang, Yu Shen, Xin Eric Wang, and Gang Wu.
+GUI-bee:
+Align GUI action grounding to novel environments via autonomous exploration.
+In Christos
+Christodoulopoulos, Tanmoy Chakraborty, Carolyn Rose, and Violet Peng (eds.), Proceedings of
+the 2025 Conference on Empirical Methods in Natural Language Processing, pp. 33261–33278,
+Suzhou, China, November 2025. Association for Computational Linguistics. ISBN 979-8-89176-
+332-6.
+doi: 10.18653/v1/2025.emnlp-main.1688.
+URL https://aclanthology.org/
+2025.emnlp-main.1688/.
+Ziyan Jiang, Li An, Yujian Liu, Jiabao Ji, Qiucheng Wu, Jacob Andreas, Yang Zhang, and Shiyu
+Chang. Visualskill: Multimodal skills for computer-use agents, 2026. URL https://arxiv.
+org/abs/2606.18448.
+Jiateng Liu, Zhenhailong Wang, Rushi Wang, Bingxuan Li, Jeonghwan Kim, Aditi Tiwari, Pengfei
+Yu, Denghui Zhang, and Heng Ji. Osexpert: Computer-use agents learning professional skills via
+exploration, 2026a. URL https://arxiv.org/abs/2603.07978.
+Yujian Liu, Ze Wang, Hao Chen, Ximeng Sun, Xiaodong Yu, Jialian Wu, Jiang Liu, Emad Barsoum,
+Zicheng Liu, and Shiyu Chang. Learning from online videos at inference time for computer-use
+agents, 2025. URL https://arxiv.org/abs/2511.04137.
+Zhaoyang Liu, JingJing Xie, Zichen Ding, Zehao Li, Bowen Yang, Zhenyu Wu, Xuehui
+Wang, Qiushi Sun, Shi Liu, Weiyun Wang, Shenglong Ye, Qingyun Li, Zeyue Tian, Gen
+Luo, Xiangyu Yue, Biqing Qi, Kai Chen, Bowen Zhou, Yu Qiao, Qifeng Chen, and
+10
+
+
+Wenhai Wang.
+Scalecua:
+Scaling open-source computer use agents with cross-platform
+data.
+In C. Vondrick,
+B. Hariharan,
+C. Raffel,
+L. Pinto,
+D. Yang,
+and A. Faust
+(eds.), International Conference on Learning Representations, volume 2026, pp. 62707–
+62766, 2026b. URL https://proceedings.iclr.cc/paper_files/paper/2026/
+file/666c1861d709bd84e20b6e0e02a2c223-Paper-Conference.pdf.
+Zhoumianze Liu, Zichen Ding, Bowen Yang, Zehao Li, Zhenyu Wu, Yibo Zhao, Kanzhi Cheng,
+Yian Wang, Yanan Sun, Qiushi Sun, and Yu Qiao. OS-Wizard: Scaling computer-using agents to
+specialized software via knowledge-guided exploration, 2026c. URL https://arxiv.org/
+abs/2610.33907.
+Xinwei Long, Kai Tian, Peng Xu, Weibo Gao, Yihua Shao, Guoli Jia, Haozhe Geng, Sa Yang, Jingx-
+uan Li, Huayong Hu, Kaiyan Zhang, Jiaqi Wang, and Bowen Zhou. Guiding the blind: General-
+izing gui agents to unseen websites via multimodal tutorials. In Paolo Favaro, Zuzana Kukelova,
+Atsuto Maki, Anna Rohrbach, Konrad Schindler, and Federico Tombari (eds.), Computer Vision –
+ECCV 2026, pp. 373–391, Cham, 2026. Springer Nature Switzerland. ISBN 978-3-032-37490-5.
+Dunjie Lu, Yiheng Xu, Junli Wang, Haoyuan Wu, Xinyuan Wang, Zekun Wang, Jun-
+lin Yang, Hongjin SU, Jixuan Chen, Junda Chen, Yuchen Mao, Junyang Lin, Binyuan
+Hui, and Tao Yu.
+Videoagenttrek:
+Computer-use pretraining from unlabeled videos.
+In C. Vondrick, B. Hariharan, C. Raffel, L. Pinto, D. Yang, and A. Faust (eds.), In-
+ternational Conference on Learning Representations, volume 2026, pp. 122696–122720,
+2026. URL https://proceedings.iclr.cc/paper_files/paper/2026/file/
+c78b7a0016da6bf5be2a0691c17943ee-Paper-Conference.pdf.
+Bowen Lv, Xiao Liu, Yanyu Ren, Hanyu Lai, Bohao Jing, Hanchen Zhang, Yanxiao Zhao, Shuntian
+Yao, Jie Tang, and Yuxiao Dong. Scalecua: Scaling computer use agents with verifiable task
+synthesis and efficient online rl, 2026. URL https://arxiv.org/abs/2607.11185.
+Victor Muryn, Maksym Shamrai, Sofiia Mazepa, and Yehor Khodysko. Macarena: Benchmarking
+computer use agents on an online macos environment, 2026. URL https://arxiv.org/
+abs/2606.06560.
+Anh Nguyen, Tianyi Xu, Phat Tran, Harry Yu, Huazheng Wang, and Stefan Lee. Computer-use
+agents gain little benefit from a world model when conditioned on tutorials, 2026. URL https:
+//arxiv.org/abs/2611.04073.
+OpenAI.
+GPT-5.5 System Card, April 2026.
+URL https://openai.com/index/
+gpt-5-5-system-card/.
+Yujia Qin, Yining Ye, Junjie Fang, Haoming Wang, Shihao Liang, Shizuo Tian, Junda Zhang, Jia-
+hao Li, Yunxin Li, Shijue Huang, Wanjun Zhong, Kuanye Li, Jiale Yang, Yu Miao, Woyu Lin,
+Longxiang Liu, Xu Jiang, Qianli Ma, Jingyu Li, Xiaojun Xiao, Kai Cai, Chuang Li, Yaowei
+Zheng, Chaolin Jin, Chen Li, Xiao Zhou, Minchao Wang, Haoli Chen, Zhaojian Li, Haihua Yang,
+Haifeng Liu, Feng Lin, Tao Peng, Xin Liu, and Guang Shi. Ui-tars: Pioneering automated gui
+interaction with native agents, 2025. URL https://arxiv.org/abs/2501.12326.
+Qwen Team. Qwen3.8, 2026. URL https://qwen.ai/blog?id=qwen3.8.
+Chan Hee Song, Yiwen Song, Palash Goyal, Yu Su, Oriana Riva, Hamid Palangi, and Tomas Pfister.
+Watch and learn: Learning to use computers from online videos. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition (CVPR), pp. 5421–5431, June 2026.
+Qiushi Sun, Zhoumianze Liu, Chang Ma, Zichen Ding, Fangzhi Xu, Zhangyue Yin, Haiteng
+Zhao, Zhenyu Wu, Kanzhi Cheng, Zhaoyang Liu, Jianing Wang, Qintong Li, Xiangru Tang,
+Tianbao Xie, Xiachong Feng, Xiang Li, Ben Kao, Wenhai Wang, Biqing Qi, Lingpeng Kong,
+and Zhiyong Wu.
+Scienceboard: Evaluating multimodal autonomous agents in realistic sci-
+entific workflows. In C. Vondrick, B. Hariharan, C. Raffel, L. Pinto, D. Yang, and A. Faust
+(eds.), International Conference on Learning Representations, volume 2026, pp. 75694–75731,
+2026. URL https://proceedings.iclr.cc/paper_files/paper/2026/file/
+7a9745f251508a053425a256490b0665-Paper-Conference.pdf.
+11
+
+
+Zeyi Sun, Yuhang Cao, Jianze Liang, Qiushi Sun, Ziyu Liu, Zhixiong Zhang, Yuhang Zang, Xiaoyi
+Dong, Kai Chen, Dahua Lin, and Jiaqi Wang. Coda: Coordinating the cerebrum and cerebellum
+for a dual-brain computer use agent with decoupled reinforcement learning, 2025a. URL https:
+//arxiv.org/abs/2508.20096.
+Zeyi Sun, Ziyu Liu, Yuhang Zang, Yuhang Cao, Xiaoyi Dong, Tong Wu, Dahua Lin, and Jiaqi
+Wang. Seagent: Self-evolving computer use agent with autonomous learning from experience,
+2025b. URL https://arxiv.org/abs/2508.04700.
+Kimi Team, Tongtong Bai, Yifan Bai, Yiping Bao, SH Cai, Yuan Cao, Ziwei Chai, Y Charles,
+HS Che, Cheng Chen, et al.
+Kimi k2. 5:
+Visual agentic intelligence.
+arXiv preprint
+arXiv:2602.02276, 2026.
+Haoming Wang, Haoyang Zou, Huatong Song, Jiazhan Feng, Junjie Fang, Junting Lu, Longxiang
+Liu, Qinyu Luo, Shihao Liang, Shijue Huang, et al. Ui-tars-2 technical report: Advancing gui
+agent with multi-turn reinforcement learning. arXiv preprint arXiv:2509.02544, 2025.
+Rui Xie, Zhi Gao, Chenrui Shi, Zirui Shang, Lu Chen, and Qing Li. Guide:resolving domain bias in
+gui agents through real-time web video retrieval and plug-and-play annotation. In Paolo Favaro,
+Zuzana Kukelova, Atsuto Maki, Anna Rohrbach, Konrad Schindler, and Federico Tombari (eds.),
+Computer Vision – ECCV 2026, pp. 581–598, Cham, 2026. Springer Nature Switzerland. ISBN
+978-3-032-37026-6.
+Tianbao Xie, Danyang Zhang, Jixuan Chen, Xiaochuan Li, Siheng Zhao, Ruisheng Cao, Toh Jing
+Hua, Zhoujun Cheng, Dongchan Shin, Fangyu Lei, Yitao Liu, Yiheng Xu, Shuyan Zhou, Silvio
+Savarese, Caiming Xiong, Victor Zhong, and Tao Yu.
+Osworld: Benchmarking multimodal
+agents for open-ended tasks in real computer environments.
+In A. Globerson, L. Mackey,
+D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (eds.), Advances in Neural Infor-
+mation Processing Systems, volume 37, pp. 52040–52094. Curran Associates, Inc., 2024. doi:
+10.52202/079017-1650.
+URL https://proceedings.neurips.cc/paper_files/
+paper/2024/file/5d413e48f84dc61244b6be550f1cd8f5-Paper-Datasets_
+and_Benchmarks_Track.pdf.
+Weimin Xiong, Shuhao Gu, Bowen Ye, Zihao Yue, Lei Li, Feifan Song, Sujian Li, and Hao Tian.
+Video2gui: Synthesizing large-scale interaction trajectories for generalized gui agent pretraining,
+2026. URL https://arxiv.org/abs/2605.14747.
+Haiyang Xu, Xi Zhang, Haowei Liu, Junyang Wang, Zhaozai Zhu, Shengjie Zhou, Xuhao Hu, Feiyu
+Gao, Junjie Cao, Zihua Wang, Zhiyuan Chen, Jitong Liao, Qi Zheng, Jiahui Zeng, Ze Xu, Shuai
+Bai, Junyang Lin, Jingren Zhou, and Ming Yan. Mobile-agent-v3.5: Multi-platform fundamental
+gui agents, 2026. URL https://arxiv.org/abs/2602.16855.
+Yiheng Xu, Dunjie Lu, Zhennan Shen, Junli Wang, Zekun Wang, Yuchen Mao, Caim-
+ing Xiong,
+and Tao Yu.
+Agenttrek:
+Agent trajectory synthesis via guiding replay
+with web tutorials.
+In Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (eds.), In-
+ternational Conference on Learning Representations,
+volume 2025,
+pp. 79822–79843,
+2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/file/
+c681fb2bf1d785fbc766f3ea14758aab-Paper-Conference.pdf.
+Mengqi Yuan, Zilong Zhou, Xinzhuang Xiong, Weiming Wu, Jiayang Sun, Jiamin Song, Kaiqian
+Cui, Bowen Wang, Haoyuan Wu, Yitong Li, Dunjie Lu, Haikong Lu, Qi Zhen, Xinyuan Wang, Ji-
+aqi Deng, Yuhao Yang, Cheng Chen, Boyuan Zheng, Alex Su, Xiao Yu, Hao Zou, Saaket Agashe,
+Xing Han Lu, Manpreet Kaur, Zhengyang Qi, Vincent Sunn Chen, Frederic Sala, Dayiheng Liu,
+Junyang Lin, Zhou Yu, Yu Su, Siva Reddy, Xin Eric Wang, Peng Qi, Tianbao Xie, and Tao Yu.
+Osworld 2.0: Benchmarking computer use agents on long-horizon real-world tasks, 2026. URL
+https://arxiv.org/abs/2606.29537.
+Bofei Zhang, Zirui Shang, Zhi Gao, Wang Zhang, Rui Xie, Xiaojian Ma, Tao Yuan, Xinxiao Wu,
+Song-Chun Zhu, and Qing Li. Tongui: Internet-scale trajectories from multimodal web tutorials
+for generalized gui agents. In Proceedings of the AAAI Conference on Artificial Intelligence,
+volume 40, pp. 12367–12375, 2026.
+12
+
+
+A
+SUPPLEMENTARY EXPERIMENTAL DETAILS AND PROMPTS
+A.1
+EXPLORATION RESULTS BY APPLICATION
+Tables 4 and 5 give the application-level results behind Figure 4. The application columns appear in
+the same order in both tables. The last columns give the mean success rate and the total number of
+verified skills, respectively.
+Table 4: GPT-5.5 task success (%) by application and Exploration round. Each application column
+is a three-run mean. Avg is the unweighted mean across applications.
+Exploration round
+Alg
+Biochem
+GIS
+ATP
+Astron
+Doc
+Avg
+R0 (Direct Replay)
+59.14
+57.47
+8.82
+3.85
+25.25
+25.00
+29.92
+R1
+64.52
+66.67
+22.55
+3.85
+24.24
+31.25
+35.51
+R2
+65.59
+67.82
+23.53
+6.41
+24.24
+31.25
+36.47
+R3
+72.04
+74.71
+23.53
+7.69
+27.27
+31.25
+39.42
+R4
+76.34
+81.61
+26.47
+7.69
+34.34
+31.25
+42.95
+R5
+80.65
+85.06
+36.27
+7.69
+34.34
+31.25
+45.88
+R6
+80.65
+86.21
+49.02
+7.69
+34.34
+31.25
+48.19
+R7
+80.65
+86.21
+49.02
+7.69
+34.34
+31.25
+48.19
+R8
+80.65
+86.21
+49.02
+7.69
+34.34
+31.25
+48.19
+KAlgebra reaches its final success rate of 80.65% at R5 with 195 skills, while GRASS GIS improves
+from 36.27% at R5 to 49.02% at R6. Only KAlgebra and ChimeraX add skills at R7 (20 each).
+TeXstudio reaches 55 skills at R2. Its last round, R3, adds no skills, and the executor solves 5 of 16
+tasks in each of the three runs (31.25%).
+Table 5: Verified skill counts by application and Exploration round. Target is the number of newly
+verified skills sought per round while an application is still expanding. Counts are cumulative from
+R0.
+Library measure
+Alg
+Biochem
+GIS
+ATP
+Astron
+Doc
+Total
+Evaluation tasks
+31
+29
+34
+26
+33
+16
+169
+Target per round
+20
+20
+20
+10
+20
+10
+—
+R0 (Direct Replay)
+95
+107
+77
+57
+96
+35
+467
+R1
+115
+127
+97
+67
+116
+45
+567
+R2
+135
+147
+117
+77
+136
+55
+667
+R3
+155
+167
+137
+87
+156
+55
+757
+R4
+175
+187
+157
+87
+176
+55
+837
+R5
+195
+207
+177
+87
+176
+55
+897
+R6
+215
+227
+197
+87
+176
+55
+957
+R7
+235
+247
+197
+87
+176
+55
+997
+R8
+235
+247
+197
+87
+176
+55
+997
+The expanded library contains 997 verified skills and is used alongside 1,715 Knowledge Cards.
+The parameter-change experiment in Appendix A.6 uses a separate fixed collection of 751 skills, of
+which 349 explicitly declare parameters.
+13
+
+
+A.2
+EXPERIMENTAL ENVIRONMENT AND IMPLEMENTATION DETAILS
+Environment and Software.
+Replay and downstream evaluation are conducted in AgentBay
+sandboxes running Ubuntu 22.04, each configured with 8 vCPUs, 16 GiB of memory, and a fixed
+screen resolution of 1920×1080. We follow the application versions specified by ScienceBoard (Sun
+et al., 2026). Table 6 maps the domain abbreviations used in Table 1 to the corresponding applica-
+tions and software configurations in our sandboxes.
+Table 6: Application configurations in our AgentBay sandboxes for Replay and downstream eval-
+uation. Software versions follow ScienceBoard (Sun et al., 2026), and the rows correspond to the
+domain columns in Table 1.
+Domain
+Application
+Configuration
+Alg
+KAlgebra
+21.12.3
+Biochem
+ChimeraX
+1.9
+GIS
+GRASS GIS
+8.4.2
+ATP
+Lean 4 within VS Code
+VS Code 1.127.0; Lean 4 extension 0.0.237
+Astron
+Celestia
+1.6.4
+Doc
+TeXstudio
+4.8.6
+Resource Construction.
+A unified model configuration is used across extraction, Replay, and
+Exploration. Candidate-skill and Knowledge Card extraction, parameter instantiation and action
+planning, visual outcome verification, and candidate generation during Exploration are performed
+with Qwen3.8-Max. Action grounding is handled by GUI-Plus2, which is specialized for GUI un-
+derstanding and interaction. Candidates proposed during Exploration are subsequently executed and
+verified through Replay before entering the skill library.
+Replay. Each candidate is allowed at most three Replay attempts, including the initial attempt.
+Replay terminates once verification succeeds. Candidates that do not pass verification within this
+budget are discarded and are not retried in subsequent Exploration rounds.
+Exploration. Each candidate-generation call has its own proposal budget. Within a round, we al-
+ternate proposal calls with Replay and count each newly verified skill when it enters the library.
+Reaching the application-specific target completes the round. If further proposals yield no new ver-
+ified skills and the target can no longer be met, expansion ends for that application. Table 5 lists the
+targets and cumulative library sizes.
+Construction cost.
+Table 7 reports token use by application. We estimate each application’s Ex-
+ploration total by multiplying its one-round token cost by the number of rounds run, including the
+final round that produces no new verified skills. For each application in Table 5, this is the first round
+in which its skill count stays the same.
+Table 7: Skill library construction costs by application, in millions of input and output tokens com-
+bined. Exploration totals are estimates.
+Application
+Direct Replay total
+Exploration total
+KAlgebra
+8.529
+5.696
+ChimeraX
+33.978
+2.904
+GRASS GIS
+20.702
+5.425
+Lean 4
+11.009
+2.036
+Celestia
+19.556
+1.600
+TeXstudio
+10.058
+1.683
+Total
+103.832
+19.344
+2https://help.aliyun.com/en/model-studio/gui-automation
+14
+
+
+Downstream Evaluation.
+After resource construction, the skill library is frozen and shared across
+all evaluated models. TutorialGUI is evaluated in the AgentBay environments described above,
+using the official ScienceBoard task-success evaluators (Sun et al., 2026). GPT-5.5, Kimi-K2.5, and
+Qwen3.8-Max each serve as both Selector and Executor following the resource-selection protocol
+in Section 3.4.
+TutorialGUI-Text provides the selected Knowledge Cards and skills in textual form. TutorialGUI-
+MM follows the same protocol and additionally provides a reference image for a selected skill when
+available. Complete abstention provides no external image. Both settings retain live screenshots of
+the current GUI state throughout task execution. All model parameters remain fixed during resource
+construction and downstream evaluation. Appendix A.4 describes our Vanilla runs and the published
+results for trained GUI agents.
+A.3
+TUTORIAL SOURCES
+Table 8 lists the tutorial and documentation sources used for knowledge extraction, together with
+their resource formats. For the Celestia guides page, MS Word denotes the linked guide documents
+rather than the format of the landing page.
+Table 8: Tutorial and documentation sources by application. URLs identify the source pages or
+repositories; formats describe the corresponding resources.
+Application
+Source URL
+Format
+KAlgebra
+https://docs.kde.org/stable_kf6/en/kalgebra/
+kalgebra/
+HTML
+ChimeraX
+https://www.cgl.ucsf.edu/chimerax/docs/user/
+HTML
+GRASS GIS
+https://grass.osgeo.org/grass84/manuals/
+HTML
+Lean 4
+https://leanprover-community.github.io/
+mathematics_in_lean/
+HTML
+https://leanprover-community.github.io/learn.
+html
+HTML
+https://github.com/leanprover/vscode-lean4/
+blob/master/vscode-lean4/manual/manual.md
+Markdown
+Celestia
+https://en.wikibooks.org/wiki/Celestia
+HTML
+https://celestiaproject.space/guides.html
+MS Word
+TeXstudio
+https://texstudio-org.github.io
+HTML
+A.4
+COMPARISON METHODS AND REPORTING CONVENTIONS
+Vanilla runs.
+We ran each of the three models in the Vanilla setting on all 169 tasks in the same
+AgentBay environments used to evaluate TutorialGUI, with no TutorialGUI Knowledge Cards or
+skills. We scored each run with the official ScienceBoard evaluators and report the mean over three
+runs per task in Table 1.
+Published comparison results.
+CODA Stage-2 results are the Average@8 scores from Table 1
+of Sun et al. (2025a), using a trained Qwen2.5-VL-32B planner and a UI-TARS-1.5-7B executor.
+SEAgent results are the UI-TARS-1.5-7B-DPO+SEAgent success rates from Table 5 of Sun et al.
+(2025b). ScaleCUA results are the screenshot-observation Qwen3.5-9B scores from Table 3 of Lv
+et al. (2026), which reports four independent rollout passes per task. These published results retain
+their original backbone, training, and evaluation settings.
+Aggregation and performance gains.
+For our evaluations, application-level success rates are av-
+eraged over three runs. Avg gives equal weight to each reported application: four for CODA and
+SEAgent, and six for ScaleCUA and our evaluated models. Missing entries (—) are excluded. Pub-
+lished per-application scores retain their original precision; applying this averaging convention to
+15
+
+
+ScaleCUA yields 55.23%, compared with its reported Overall of 54.0%. For our results, averages
+and performance differences are computed from unrounded success proportions and rounded to two
+decimal places only for presentation. In Table 1, ∆gives the difference in Avg from the correspond-
+ing Vanilla score in percentage points.
+A.5
+RUN-TO-RUN VARIABILITY
+For each application and run, we divide the number of successful tasks by the application’s task
+count in Table 5. Each entry reports the mean of the three success rates (%) and their sample
+standard deviation (pp), using n −1 = 2 in the variance denominator. For Avg, we first average the
+six application rates within each run, giving equal weight to each application. We then compute the
+mean and sample standard deviation of the three run averages and round only the reported values.
+Table 9: Cross-model results for Vanilla, MMG2Skill, and both TutorialGUI variants in Table 1,
+summarized across three runs.
+Application
+Vanilla
+MMG2Skill
+TutorialGUI-Text
+TutorialGUI-MM
+GPT-5.5
+KAlgebra
+12.90 ± 3.23
+48.39 ± 3.23
+67.74 ± 6.45
+80.65 ± 3.23
+ChimeraX
+44.83 ± 3.45
+50.57 ± 1.99
+74.71 ± 1.99
+86.21 ± 0.00
+GRASS GIS
+12.75 ± 1.70
+22.55 ± 1.70
+40.20 ± 1.70
+49.02 ± 4.49
+Lean 4
+3.85 ± 0.00
+3.85 ± 0.00
+5.13 ± 2.22
+7.69 ± 0.00
+Celestia
+20.20 ± 1.75
+19.19 ± 1.75
+30.30 ± 3.03
+34.34 ± 1.75
+TeXstudio
+25.00 ± 0.00
+4.17 ± 3.61
+27.08 ± 3.61
+31.25 ± 0.00
+Avg
+19.92 ± 0.48
+24.79 ± 0.58
+40.86 ± 1.51
+48.19 ± 1.02
+Kimi-K2.5
+KAlgebra
+10.75 ± 1.86
+32.26 ± 3.23
+29.03 ± 3.23
+29.03 ± 3.23
+ChimeraX
+29.89 ± 1.99
+52.87 ± 5.27
+40.23 ± 1.99
+52.87 ± 1.99
+GRASS GIS
+0.98 ± 1.70
+9.80 ± 1.70
+14.71 ± 0.00
+11.76 ± 0.00
+Lean 4
+0.00 ± 0.00
+3.85 ± 0.00
+7.69 ± 3.85
+3.85 ± 0.00
+Celestia
+5.05 ± 1.75
+22.22 ± 1.75
+18.18 ± 0.00
+23.23 ± 1.75
+TeXstudio
+8.33 ± 3.61
+12.50 ± 0.00
+20.83 ± 3.61
+25.00 ± 0.00
+Avg
+9.17 ± 0.77
+22.25 ± 1.95
+21.78 ± 0.72
+24.29 ± 1.08
+Qwen3.8-Max
+KAlgebra
+41.94 ± 3.23
+55.91 ± 1.86
+74.19 ± 0.00
+74.19 ± 3.23
+ChimeraX
+60.92 ± 3.98
+58.62 ± 3.45
+78.16 ± 7.18
+82.76 ± 3.45
+GRASS GIS
+17.65 ± 0.00
+17.65 ± 2.94
+14.71 ± 2.94
+14.71 ± 2.94
+Lean 4
+10.26 ± 2.22
+11.54 ± 3.85
+12.82 ± 2.22
+8.97 ± 2.22
+Celestia
+22.22 ± 1.75
+31.31 ± 1.75
+38.38 ± 1.75
+45.45 ± 3.03
+TeXstudio
+29.17 ± 7.22
+37.50 ± 0.00
+31.25 ± 6.25
+45.83 ± 3.61
+Avg
+30.36 ± 2.35
+35.42 ± 0.27
+41.59 ± 0.65
+45.32 ± 0.65
+Table 10: Variability for the three additional GPT-5.5 comparison methods in Table 1.
+Application
+Tutorial RAG
+VisualSkill
+Resource2Skill
+KAlgebra
+40.86 ± 6.72
+52.69 ± 11.33
+29.03 ± 0.00
+ChimeraX
+51.72 ± 3.45
+58.62 ± 3.45
+56.32 ± 5.27
+GRASS GIS
+8.82 ± 2.94
+17.65 ± 0.00
+23.53 ± 2.94
+Lean 4
+3.85 ± 0.00
+5.13 ± 2.22
+3.85 ± 0.00
+Celestia
+21.21 ± 3.03
+27.27 ± 3.03
+25.25 ± 4.63
+TeXstudio
+20.83 ± 3.61
+10.42 ± 3.61
+10.42 ± 3.61
+Avg
+24.55 ± 1.72
+28.63 ± 1.56
+24.73 ± 2.43
+16
+
+
+Table 11: Construction and resource ablations with GPT-5.5. Vanilla and Full (MM) are reported in
+Table 9.
+Application
+Candidate
+Direct Replay
+Card-only
+Skill-only
+KAlgebra
+56.99 ± 8.12
+59.14 ± 1.86
+48.39 ± 0.00
+64.52 ± 3.23
+ChimeraX
+49.43 ± 7.18
+57.47 ± 5.27
+65.52 ± 0.00
+86.21 ± 0.00
+GRASS GIS
+6.86 ± 1.70
+8.82 ± 2.94
+31.37 ± 1.70
+42.16 ± 1.70
+Lean 4
+3.85 ± 0.00
+3.85 ± 0.00
+3.85 ± 0.00
+5.13 ± 2.22
+Celestia
+17.17 ± 3.50
+25.25 ± 1.75
+20.20 ± 1.75
+21.21 ± 3.03
+TeXstudio
+20.83 ± 3.61
+25.00 ± 0.00
+25.00 ± 6.25
+27.08 ± 3.61
+Avg
+25.85 ± 1.45
+29.92 ± 0.85
+32.39 ± 1.30
+41.05 ± 1.61
+A.6
+VERIFICATION UNDER PARAMETER CHANGES
+For this study we used a library of 751 skills across six applications and tested all 349 skills that
+explicitly declare at least one parameter. For each skill, we executed its procedure with four distinct
+new inputs and checked its declared postconditions for each new parameter binding. We compared
+each resulting verification label with the label recorded for the original input. The labels matched in
+1,364 of the 1,396 new-input executions, yielding a pooled agreement of 97.71% (Table 12).
+Table 12: Verification under parameter changes. Each parameterized skill contributes one original
+input and four new inputs. Agreement is the percentage of new-input cases whose verification label
+matches the original label.
+Skills
+Input cases
+New-input results
+Application
+All
+Parameterized
+All
+New
+Matches
+Agreement (%)
+KAlgebra
+170
+56
+280
+224
+212
+94.64
+ChimeraX
+170
+96
+480
+384
+377
+98.18
+GRASS GIS
+149
+145
+725
+580
+572
+98.62
+Lean 4
+90
+19
+95
+76
+75
+98.68
+Celestia
+135
+12
+60
+48
+46
+95.83
+TeXstudio
+37
+21
+105
+84
+82
+97.62
+Total
+751
+349
+1,745
+1,396
+1,364
+97.71
+A.7
+KEY PROMPTS FOR RESOURCE CONSTRUCTION AND TASK EXECUTION
+The prompts below retain the core instructions, with output schemas and formatting requirements
+omitted for brevity.
+A.7.1
+SOURCE-GROUNDED KNOWLEDGE EXTRACTION
+Knowledge extraction produces source-grounded Skill candidates, Knowledge Cards, and Unknown
+Slots, and may yield multiple records. Knowledge Cards provide non-executable decision support,
+while Unknown Slots identify information requiring further evidence rather than guessed values.
+Mine the following approved source units for App {app}. Produce {skill count}
+distinct, replayable, low-risk Skill candidates when the evidence supports them; never pad
+the count.
+A Skill must have one primary effect, semantic rather than coordinate targets, a required
+postcondition verifiable from exact application/file evidence or stable UI-semantic/declared
+visual-relation evidence, and no unresolved required field. One Skill may use one or several
+primitive actions. Frequently reused hotkey, menu, and button effects may stand alone
+when independently useful and verifiable.
+Put variable values in typed runtime parameter slots instead of cloning literal-specific
+Skills. Exclude command-line-only actions unless the source explicitly presents them as
+an operation through the GUI.
+17
+
+
+Also extract source-supported, nonredundant Knowledge Cards when they contribute use-
+ful decision-relevant knowledge. Do not impose a fixed card count or generate cards merely
+to fill a quota. Return an empty card list when the sources contain no suitable knowledge.
+A Knowledge Card is a non-executable knowledge record. It may explain when an opera-
+tion is appropriate, how to interpret a parameter or application state, which constraints or
+prerequisites apply, how to recognize a valid result, or how to diagnose a failure. State a
+clear claim and preserve its relevant conditions, qualifiers, and exclusions. Explain which
+decision the knowledge supports. Do not duplicate an entire Skill procedure as a Card
+merely to create another record, and do not label a Card as a replay-verified executable
+Skill.
+Return genuine Unknown Slots for information the sources do not establish. Do not invent
+missing facts. Candidates with unresolved required information must not be presented as
+replay-ready Skills.
+Paraphrase rather than copying long source passages. Every extracted record must cite
+valid supplied source-unit IDs.
+A.7.2
+REPLAY POSTCONDITION VERIFICATION PROMPT
+The verifier assesses declared postconditions for a single Replay attempt. The fixture contract and
+transient screenshots are used only when supplied and applicable, as specified below.
+You are an independent postcondition verifier for one source-bound Atomic Skill Replay
+in a frozen desktop application.
+Use only the declared postconditions, bound parameters, setup trace, action trace, stable
+before screenshot, current stable post-action screenshot, and any explicitly labelled imme-
+diate post-action transient full screenshot. The declared postconditions and actually bound
+parameters are authoritative. Planner or grounder prose cannot add a residue identity, object
+name, value, chain, target, or other success constraint that is absent from those declarations;
+when an optional parameter is unbound, a visibly valid runtime exemplar is acceptable if
+it satisfies the declared relation. Do not trust planner or grounder claims of completion.
+Do not use benchmark task IDs, answers, evaluator verdicts, historical pass/fail, or external
+facts. Evaluate only visible UI/application relations; file probes supplied by the executor
+take precedence for file-state assertions.
+A fixture verification contract is trusted only as a description of an attempt-
+local runner-generated fixture when its content SHA matches the fixture create setup
+trace. It may explain whether a visible before/after transition is consistent with that exact
+input, but it cannot replace live evidence, prove an assertion by itself, or become part of the
+reusable Skill.
+For a source-declared transient UI effect such as an OSD or toast, a sharp immediate post-
+action full screenshot may establish the assertion when it directly and unambiguously dis-
+plays the declared effect; the required stable after screenshot proves the application subse-
+quently settled, but the transient text is not required to remain visible in that later frame.
+Assess every declared postcondition exactly once, assigning pass, fail, or inconclusive and
+explaining the supporting evidence. Return verified only when every required assertion
+passes. Use failed for clear contradictory evidence and inconclusive for unavail-
+able or ambiguous evidence.
+A.7.3
+SHARED KNOWLEDGE-SELECTION PROMPT
+The shared Selector selects up to two skills and one Knowledge Card from the library for the current
+task.
+You select reusable tutorial knowledge for a GUI executor. This is selection only; parameter
+binding and execution are handled by the executor.
+Select at most two Skills and at most one Card, with at most three records total. A Card
+is optional: select one only when it supplies relevant, compatible knowledge that helps the
+executor choose an operation, interpret or bind parameters, understand the current state,
+respect constraints, verify results, or handle a failure. Do not select a Card merely because
+its topic matches the task.
+One useful partial operation is sufficient. Decompose the task into necessary operations;
+choose records that explain how to perform one or more of them in the relevant app. Do not
+18
+
+
+require a candidate to solve the whole scientific task, guarantee success, contain the final
+answer, name the current object, or already know runtime values.
+A source example’s object names and values are replaceable parameters unless the source
+explicitly fixes them as preconditions. Unknown GUI state is checked by the executor; an
+explicit incompatible precondition is grounds for rejection.
+Use the source procedure and coverage to decide applicability. Prefer the most direct oper-
+ation for the requested outcome, then complementary steps. A Card containing the needed
+command or UI guidance can be more useful than an unrelated executable Skill, but its
+selection does not establish that the operation has been executed or verified.
+Do not fill the quota with irrelevant records. Abstain only when none of the candidates
+supplies a useful compatible operation or knowledge. For cross-app tasks, select at most
+one record per owner app, except when an explicit application-specific policy replaces this
+rule.
+Identify the required task stages and indicate which are covered by the selected records.
+Do not bind parameters during selection. The executor binds parameter values using the
+task instruction and current GUI observations. Required values must be resolved before
+executing the corresponding operation. Selection is not execution or task success.
+A.7.4
+TEXSTUDIO CROSS-APPLICATION SELECTION POLICY
+When the TeXstudio cross-application branch is enabled, this policy replaces the shared rule of at
+most one record per owner app. It is not an unconditional addition for all tasks, and the global budget
+of at most two Skills and one Card remains unchanged.
+For TeXstudio cross-app tasks, select only from the allowed owner apps. Complementary
+records may share an owner, including a Card and Skills from the same app.
+The global limits remain at most two Skills and one Card, three distinct records total. No
+owner must be represented; do not substitute or add records to balance owners.
+Report uncovered required stages explicitly. Owner membership does not establish stage
+coverage.
+A.7.5
+EXECUTION-TIME KNOWLEDGE CONTEXT
+This additional method context guides the GUI executor in using selected knowledge, historical
+procedures, and reference images. It is not the complete executor system prompt and does not
+replace the underlying action or coordinate protocol.
+TutorialGUI method context: selected tutorial guidance and eligible Skill programs.
+In the multimodal setting, each selected Skill is accompanied by one reference image when
+available. Source steps and reference images are historical examples, not current observa-
+tions or answers. Follow compatible source operations; bind targets from the current task
+and live GUI.
+Use Knowledge Cards as contextual guidance for decisions, parameters, constraints, state
+interpretation, and verification. A Card is not an executable program, and its claim alone
+does not establish the current GUI state or prove that an action succeeded. Check its con-
+ditions against current observations when applicable.
+Missing values may be acquired through the GUI, but unresolved placeholders must never
+be executed. Partial coverage is valid; complete uncovered stages yourself. Check current
+preconditions and results.
+Reference-image coordinates are not live coordinates. Follow the system action/coordinate
+protocol unchanged.
+A.7.6
+EXPLORATION CANDIDATE-GENERATION PROMPT
+This prompt takes an anchor selected by the outer exploration loop and proposes candidates for sub-
+sequent Replay. The outer loop counts skills admitted after Replay toward the application-specific
+target. Reaching the target completes the round. If no further skill can be verified and admitted,
+expansion stops for that application.
+You are exploring reusable operations in a desktop application.
+19
+
+
+Given a verified anchor skill, the existing skill library, current application observations,
+available initial-state setup, relevant tutorial or manual evidence, a per-call candidate bud-
+get, and the remaining target for newly verified skills in this round, propose exploration
+candidates in the following directions:
+FORWARD — Discover downstream operations that use an object produced by the anchor
+or a result state established by it. Identify the output or state that connects the anchor to the
+candidate.
+BACKWARD — Discover operations that establish an input or precondition required by
+the anchor. These may supply a missing preparation process or provide an alternative
+preparation path. An existing verified predecessor is not required. When the initial-state
+setup already satisfies the preconditions, explain whether further preparation exploration is
+useful.
+LATERAL — Discover operations that share an input, serve a related goal, or provide
+a neighboring function. These may include alternative operating modes or configurations
+within the same skill family. Explain what changes in the procedure, application state, or
+observable outcome, without assuming an execution dependency.
+Requirements:
+• Associate every candidate with the supplied anchor ID.
+• Specify its input slots, preconditions, procedure, and expected effect.
+• Ground proposals in the supplied evidence and distinguish observed facts from hy-
+potheses.
+• Compare each candidate with existing skills. State whether it may represent a dis-
+tinct operation, an alternative mode, a parameterized variant, or an already covered
+capability.
+• Prioritize useful, evidence-supported candidates with checkable effects. Avoid redun-
+dant proposals that add no exploration value.
+• Keep exploration relations separate from execution dependencies. Each candidate
+admitted after separate Replay and verification is added as a new skill record. Retain
+existing skill records unchanged; do not merge candidates into them or extend their
+parameter coverage.
+• Do not infer dependencies from semantic similarity alone.
+• Do not invent controls, sources, execution traces, or successful results.
+• Do not use benchmark tasks, answers, or evaluation outcomes.
+• Do not force coverage of all three directions. Explain any direction for which no
+useful candidate is supported.
+• Do not execute or verify proposals. Candidates remain proposed and unverified pend-
+ing separate Replay and verification.
+• Stay within the supplied per-call candidate budget. Proposed candidates do not count
+toward the verified-skill target; only admission after separate Replay and verification
+counts. If the remaining target is zero, return no new candidates.
+For each direction, report findings and supporting evidence. For each candidate, report its
+relation to the anchor and existing skills, evidence, uncertainties, and the checks required
+during Replay. Identify related existing skills and their supporting evidence.
+20
+
+
+B
+EXAMPLES OF SKILLS AND KNOWLEDGE CARDS
+The following examples complement Appendix A.7 with a ChimeraX skill and a Celestia Knowl-
+edge Card.
+B.1
+SKILL EXAMPLE: FETCHING A STRUCTURE IN CHIMERAX
+Table 13 shows a parameterized Fetch by ID skill and its recorded verification results. Figure 5
+shows the dialog and the fetched model.
+(a) Fetch by ID dialog
+(b) Fetched model loaded
+Figure 5: Fetch by ID in ChimeraX. (a) PDB is selected and 1crn entered. (b) Fetched 1CRN
+(blue) appears alongside preparation model 1A4Y (beige). The Models panel lists both entries, and
+the Log records the PDB fetch.
+Table 13: Selected original fields of the ChimeraX Fetch by ID skill record.
+Field
+Value
+name
+Fetch a structure through the Fetch by ID dialog
+app
+ChimeraX
+source
+direct replay
+preconditions
+ChimeraX is running with an English, maximized main window.
+input schema
+database, identifier: required strings
+operation flow
+open menu: File
+click menu item: Fetch by ID
+select control: database
+type text: identifier
+confirm: Fetch
+gui path
+path: [“File”, “Fetch by ID”]
+visible result: The requested database entry is fetched and opened as a
+model.
+success checks
+The fetched model appears in the Model Panel and the Log identifies the com-
+pleted fetch.
+source citations
+https://www.cgl.ucsf.edu/chimerax/docs/user/
+commands/open.html
+replay
+fresh session: true; success: true
+semantic judgment
+status: semantic pass
+judge: qwen3.8-max screenshot evaluator
+reason: 1CRN loaded as new visible model (blue structure) while preparation
+model 1A4Y remains present (beige structure), both shown in Models panel
+verified
+true
+21
+
+
+B.2
+KNOWLEDGE CARD EXAMPLE: UNDERSTANDING OUTDATED ISS ORBITS IN CELESTIA
+Table 14 presents selected original fields of a Celestia Knowledge Card explaining why ISS orbit
+data can become outdated. This example illustrates how Knowledge Cards support diagnosis without
+specifying an executable procedure.
+Table 14: Selected original fields of the Celestia Knowledge Card record.
+Field
+Value
+app
+Celestia
+artifact kind
+knowledge card
+card type
+troubleshooting
+content
+The orbit of the International Space Station changes continuously in
+ways that are almost impossible to predict due to things like atmospheric
+drag, light pressure, cargo ship docking, etc.
+citation
+source document id: wikibooks faqs
+section id: wikibooks faqs:s00031
+source locator:
+https://en.wikibooks.org/wiki/Celestia/FAQs
+family ids
+[celestia.time]
+capability tags
+[celestia.time, celestia.time rate]
+runtime channel
+phase0
+22
