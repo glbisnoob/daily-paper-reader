@@ -1,0 +1,267 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-02T17:31:54.509125+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 3,
+    "deep_cap": 6,
+    "deep_selected": 3,
+    "quick_candidates": 3,
+    "quick_skim_target": 11,
+    "quick_selected": 3
+  },
+  "deep_dive": [
+    {
+      "id": "2612.00870v1",
+      "source": "arxiv",
+      "title": "HybridSpec-CUA: Accelerating Long-Horizon Computer-Use Agents with Hybrid Interfaces via Irreversibility-Aware Speculation",
+      "abstract": "Long-horizon computer-use tasks with hybrid interfaces combine GUI interaction with command-line execution, incurring substantial overhead from repeated model inference and tool use. Speculative execution can reduce this overhead, but calls may change the environment before review. Existing designs speculate only on read-only calls, which interrupts hybrid workflows at nearly every step, or rely on snapshots and rollback, which a shared live environment does not provide. We introduce HybridSpec-CUA, an irreversibility-aware speculation framework that places review boundaries by irreversibility rather than by state change. A weak model proposes tool calls, pre-execution checks withhold calls with explicit indicators of irreversible risk, and other calls, including some state-changing ones, remain eligible for speculation. Periodic review assesses progress from observed outcomes, and final-response review checks whether the evidence supports termination; at each boundary the strong model jointly evaluates executed and pending calls, releases accepted candidates, and corrects deviations from the current state without assuming rollback. Compared with using the strong model throughout execution, HybridSpec-CUA reduces strong-model token usage by $87.8\\%$ on OSWorld 2.0 and $84.7\\%$ on WeaveBench, with task scores 2.24 and 1.69 points lower, and achieves a 1.27$\\times$ speedup on OSWorld 2.0. The strong model's role thus shifts from stepwise generation to reviewing a trajectory advanced by the weak model.",
+      "authors": [
+        "Le Zhou",
+        "Xichong Zhang",
+        "Zirui Tang",
+        "Linyun Liu",
+        "Zhiyu Li",
+        "Xuanhe Zhou",
+        "Fan Wu"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI",
+        "cs.SE"
+      ],
+      "published": "2026-12-01 03:54:34+00:00",
+      "link": "https://arxiv.org/pdf/2612.00870v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "computer-use agents with hybrid GUI and command-line interfaces",
+      "llm_evidence_cn": "混合GUI与命令行接口的计算机使用智能体",
+      "llm_evidence": "混合GUI与命令行接口的计算机使用智能体",
+      "canonical_evidence": "混合GUI与命令行接口的计算机使用智能体",
+      "llm_tldr_en": "Long-horizon computer-use agents mixing GUI and CLI suffer from repeated model inference. HybridSpec-CUA uses irreversibility-aware speculation with a weak model proposing calls and pre-execution checks, cutting overhead without snapshots or rollback.",
+      "llm_tldr_cn": "长时程计算机使用任务常在图形界面与命令行混合接口下执行，反复的模型推理和工具调用带来巨大开销。本文提出HybridSpec-CUA，一种基于不可逆性的推测执行框架，由弱模型提议工具调用，并在执行前按不可逆性而非状态变化设置审查边界。该方法避免了快照回滚，可在共享实时环境中减少中断与开销，加速混合接口下的长时程智能体工作流。",
+      "llm_tldr": "长时程计算机使用任务常在图形界面与命令行混合接口下执行，反复的模型推理和工具调用带来巨大开销。本文提出HybridSpec-CUA，一种基于不可逆性的推测执行框架，由弱模型提议工具调用，并在执行前按不可逆性而非状态变化设置审查边界。该方法避免了快照回滚，可在共享实时环境中减少中断与开销，加速混合接口下的长时程智能体工作流。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "agents that control computers through screen observations and low-level mouse and keyboard actions",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.00985v1",
+      "source": "arxiv",
+      "title": "Manina-4B-HD-1.0: Single-Pass Mobile GUI Grounding at a 1,280-Token Visual Budget",
+      "abstract": "Graphical user interface (GUI) agents operating on real mobile devices require accurate visual grounding under tight compute and resolution budgets. Standard vision-language models (VLMs) formulate click localization as autoregressive coordinate token generation, incurring multi-step decoding latency and exhibiting systematic errors on unlabeled mobile icons and wide interactive rows. We present Manina-4B-HD-1.0, a 4-billion-parameter single-pass GUI grounding model built on Qwen/Qwen3.5-4B. Operating within a strict cap of 1,280 visual tokens per screen in a single forward pass - without multi-turn zoom-in cropping or test-time ensembles - Manina-4B-HD-1.0 achieves 96.81% (485/501) on ScreenSpot-v2 mobile and 94.18% (1,198/1,272) (support_kl) / 94.34% (1,200/1,272) (support_kl_iou) across the full ScreenSpot-v2 benchmark, cutting mobile icon localization errors by 36.4% relative to the Qwen/Qwen3.5-4B base model at the identical visual token budget and outperforming 8B-scale baselines such as UI-Venus-1.5-8B (96.6%). In downstream end-to-end evaluation across all 133 native iOS tasks of iOSWorld under strict Vision-Only observation (zero XML accessibility trees), pairing Manina-4B-HD-1.0 with gpt-4o-2024-11-20 reaches 26.3% full-task pass rate (65.5% rubric criterion satisfaction), matching Claude Opus 4.6 (26.3%) and surpassing GPT-5.4 (20.3%). Open research weights and reproducible evaluation code are available at https://huggingface.co/manina-ai/Manina-4B-HD-1.0 .",
+      "authors": [
+        "Henry Yuan"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-01 05:10:05+00:00",
+      "link": "https://arxiv.org/pdf/2612.00985v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "single-pass mobile GUI grounding localizing UI elements under a token budget",
+      "llm_evidence_cn": "在token预算下进行单次前向的移动端GUI元素定位",
+      "llm_evidence": "在token预算下进行单次前向的移动端GUI元素定位",
+      "canonical_evidence": "在token预算下进行单次前向的移动端GUI元素定位",
+      "llm_tldr_en": "Manina-4B-HD-1.0 is a 4B-parameter single-pass GUI grounding model that localizes mobile UI elements within a 1,280-token visual budget, reaching 96.81% on ScreenSpot-v2 mobile without multi-turn cropping or test-time ensembles.",
+      "llm_tldr_cn": "真实移动设备上的GUI智能体需在有限算力与分辨率下完成准确视觉定位，而现有视觉语言模型以自回归坐标token生成方式点击定位，带来多步解码延迟并在无标注图标和宽交互行上产生系统性偏差。论文提出Manina-4B-HD-1.0，基于Qwen/Qwen3.5-4B构建的40亿参数单次前向GUI定位模型，将每屏视觉token严格限制在1280以内，无需多轮裁剪或测试时集成。在ScreenSpot-v2移动端取得96.81%准确率，另一项评测达94.18%。该结果表明高精度移动端GUI定位可在严格计算预算下实现。",
+      "llm_tldr": "真实移动设备上的GUI智能体需在有限算力与分辨率下完成准确视觉定位，而现有视觉语言模型以自回归坐标token生成方式点击定位，带来多步解码延迟并在无标注图标和宽交互行上产生系统性偏差。论文提出Manina-4B-HD-1.0，基于Qwen/Qwen3.5-4B构建的40亿参数单次前向GUI定位模型，将每屏视觉token严格限制在1280以内，无需多轮裁剪或测试时集成。在ScreenSpot-v2移动端取得96.81%准确率，另一项评测达94.18%。该结果表明高精度移动端GUI定位可在严格计算预算下实现。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "How can vision language models ground natural language instructions to GUI elements and plan reliable actions?",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.01720v1",
+      "source": "arxiv",
+      "title": "PéPITE: Position-Preserving Image Token Exclusion for Efficient GUI Grounding",
+      "abstract": "GUI-grounding models, which map a natural-language instruction and a screenshot to a click position, are core to computer-use agents, and image tokens account for most of their serving cost: prefill compute, KV-cache memory, and image-embedding-cache capacity. We introduce Position-Preserving Image Token Exclusion (PéPITE), a training-free method that scores each image token's redundancy by mean pairwise cosine similarity of the vision-encoder embeddings and drops the most redundant fraction $ρ$. Most token-reduction methods merge tokens or renumber the remaining tokens, which discards the spatial identity that localization depends on; concurrent GUI-specific methods keep positions but select tokens from pixel statistics or with a trained scorer conditioned on the instruction, which prevents caching. PéPITE leaves each remaining token at its original 2D position and scores the image alone, so a pruned image is encoded once and reused across requests. We evaluate seven open-source grounding models on ScreenSpot-v2 and ScreenSpot-Pro against random pruning at the same token budget and downscaling. At $ρ=0.5$, five of the models lose a median of 1.2 points on ScreenSpot-v2 and 3.0 on ScreenSpot-Pro, while the other two degrade severely; we analyze their errors and propose an explanation for each. In a simulated agent workload, serving throughput rises by a mean of 29% without vLLM's embedding cache and 44% with it. The savings in KV-cache and embedding-cache memory matter most on the consumer and edge hardware where 3B-9B grounding models run locally. Mechanistic analyses of the hybrid-attention Qwen3.5 architecture offer a possible explanation for why the score selects well: the model's recurrent update gates already down-weight high-redundancy tokens, and pruning does not reduce the attention mass on the grounding target. We release a vLLM implementation and the experiment code.",
+      "authors": [
+        "Avshalom Manevich",
+        "Emrick Sinitambirivoutin"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-01 12:56:41+00:00",
+      "link": "https://arxiv.org/pdf/2612.01720v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "GUI grounding maps instructions and screenshots to click positions for computer-use agents",
+      "llm_evidence_cn": "GUI定位将指令与截图映射为点击位置，服务计算机使用智能体",
+      "llm_evidence": "GUI定位将指令与截图映射为点击位置，服务计算机使用智能体",
+      "canonical_evidence": "GUI定位将指令与截图映射为点击位置，服务计算机使用智能体",
+      "llm_tldr_en": "PéPITE is a training-free token-reduction method for GUI grounding that drops redundant image tokens while preserving spatial positions, cutting prefill and KV-cache cost without losing click-localization accuracy.",
+      "llm_tldr_cn": "GUI 定位模型把自然语言指令与截图映射为点击坐标，是计算机使用智能体的核心，但图像 token 占据大部分服务开销。本文提出 PéPITE，一种免训练方法，用视觉编码器嵌入的平均余弦相似度衡量图像 token 冗余度，并按比例丢弃最冗余的 token，同时保留位置编号以维持定位所需的空间身份。实验表明该方法在保持 GUI 定位精度的同时显著降低预填充计算与 KV 缓存开销，为高效部署计算机使用智能体提供了实用方案。",
+      "llm_tldr": "GUI 定位模型把自然语言指令与截图映射为点击坐标，是计算机使用智能体的核心，但图像 token 占据大部分服务开销。本文提出 PéPITE，一种免训练方法，用视觉编码器嵌入的平均余弦相似度衡量图像 token 冗余度，并按比例丢弃最冗余的 token，同时保留位置编号以维持定位所需的空间身份。实验表明该方法在保持 GUI 定位精度的同时显著降低预填充计算与 KV 缓存开销，为高效部署计算机使用智能体提供了实用方案。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "How can vision language models ground natural language instructions to GUI elements and plan reliable actions?",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.01122v1",
+      "source": "arxiv",
+      "title": "HandsOffBench: Can Agents Autonomously Complete Everyday Projects from Start to Finish?",
+      "abstract": "Large language models are increasingly deployed as general-purpose assistants to fulfill everyday user requests across applications and services. As their performance on individual tasks improves, a central question is whether agents can reliably complete entire everyday projects without further human intervention. We introduce HandsOffBench, a benchmark comprising 32 everyday projects in a dynamic simulated world featuring 70 web applications, 194 stateful services, and code execution environments. Collected from individuals with diverse backgrounds, these projects require coordinating multiple subtasks across applications and services. Each project is adapted into an executable task with carefully designed subtask dependencies grounded in its practical requirements. These dependencies link later stages to earlier decisions, computed values, and generated artifacts, creating extended workflows whose execution can span thousands of steps. State checkers and rubric-based verifiers jointly assess subtask outcomes from the final environment state and generated artifacts, using an average of 195 scoring criteria per project. We evaluate a diverse set of frontier models covering different families, using both a minimal scaffold and widely used agent harnesses. The strongest evaluated model fully completes only 31.5% of subtasks with the minimal scaffold and 38.5% with harness support, and no configuration completes an entire project. To isolate the effect of execution horizon, we evaluate a subset of subtasks under identical scoring criteria and find substantially worse performance within complete projects than in isolation. These findings highlight the gap between subtask competence and reliable end-to-end completion of everyday projects, positioning HandsOffBench as a testbed for advancing model capabilities and agent harness design.",
+      "authors": [
+        "Yuxin Chen",
+        "Zhengzhou Cai",
+        "Yi Zhang",
+        "Ziang Ye",
+        "Yaorui Shi",
+        "Mayongyi Jin",
+        "Yaqi Huo",
+        "Fan Wu",
+        "An Wang",
+        "Hansi Yang",
+        "Xi Su",
+        "Yueqing Sun",
+        "Xierui Song",
+        "Xiang Wang",
+        "An Zhang",
+        "Tat-Seng Chua"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI",
+        "cs.SE"
+      ],
+      "published": "2026-12-01 06:53:42+00:00",
+      "link": "https://arxiv.org/pdf/2612.01122v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "benchmark for agents completing cross-application projects in a simulated world of 70 web apps",
+      "llm_evidence_cn": "评估智能体跨应用自主完成多步骤项目的基准",
+      "llm_evidence": "评估智能体跨应用自主完成多步骤项目的基准",
+      "canonical_evidence": "评估智能体跨应用自主完成多步骤项目的基准",
+      "llm_tldr_en": "HandsOffBench is a benchmark of 32 everyday projects in a simulated world with 70 web applications and 194 stateful services, testing whether agents can coordinate multi-subtask, cross-application workflows without human intervention.",
+      "llm_tldr_cn": "现有智能体评测多聚焦单个任务，难以衡量其能否在无人干预下完成完整日常项目。论文提出HandsOffBench，在含70个网页应用与194个有状态服务的动态模拟世界中构建32个日常项目，并将每个项目转为带子任务依赖的可执行任务。该基准要求智能体跨应用与服务协调多个子任务，从而检验端到端项目完成能力。它把评测从单点任务推进到跨应用多步骤工作流，为通用计算机使用智能体提供了更贴近真实使用的测试平台。",
+      "llm_tldr": "现有智能体评测多聚焦单个任务，难以衡量其能否在无人干预下完成完整日常项目。论文提出HandsOffBench，在含70个网页应用与194个有状态服务的动态模拟世界中构建32个日常项目，并将每个项目转为带子任务依赖的可执行任务。该基准要求智能体跨应用与服务协调多个子任务，从而检验端到端项目完成能力。它把评测从单点任务推进到跨应用多步骤工作流，为通用计算机使用智能体提供了更贴近真实使用的测试平台。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "Reinforcement learning and benchmark evaluation for computer use agents in multi step cross application workflows.",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.00802v1",
+      "source": "arxiv",
+      "title": "World Decision Model: Decision-Aware World Modeling for Reliable Long-Horizon Agents",
+      "abstract": "In long-horizon coding and computer-use workflows, actions that appear benign in isolation can combine across steps into data exposure or scope violations. Reviewing every action creates an approval bottleneck. We introduce the World Decision Model (WDM), an actor-independent runtime monitoring framework grounded in decision-aware world modeling. World represents task context as a Decision-Sufficient State (DSS) capturing decision-relevant entities, provenance, and authorization scope; Dynamics updates DSS and predicts candidate-action effects via parallel typed decision queries; and Decision evaluates the predicted state in a single behavioral-decision call. Across consecutive agent steps, Chain-of-Decision (CoD) propagates DSS and observed tool outcomes without requiring extra post-execution model calls. We train WDM-4B and WDM-27B via two-stage general decision training and step-level state-risk training on agent trajectories, and integrate them into an isolated sidecar scaffold supporting both offline trajectory-level audit and online pre-action step-level monitoring. Across four archived-trajectory benchmarks, WDM-27B leads all evaluated closed-source and open-weight baselines on all six macro-averaged metrics, achieving 91.03% AUROC and 73.81% TPR at FPR $\\le 5\\%$. Ablations and failure analysis show how monitoring depends on available environmental evidence and where missing information limits judgments from offline trajectories, motivating online evaluation with environment probing.",
+      "authors": [
+        "Bo Shen",
+        "Junjie Zhang",
+        "Peijie Gao",
+        "Yongjie Zeng",
+        "Shixin Hong",
+        "Lifeng Chang",
+        "Dehui Li"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-12-01 02:55:42+00:00",
+      "link": "https://arxiv.org/pdf/2612.00802v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "runtime monitoring of long-horizon computer-use agent steps, predicting candidate-action effects",
+      "llm_evidence_cn": "面向长程计算机使用智能体的运行时监控与动作后果预测",
+      "llm_evidence": "面向长程计算机使用智能体的运行时监控与动作后果预测",
+      "canonical_evidence": "面向长程计算机使用智能体的运行时监控与动作后果预测",
+      "llm_tldr_en": "Long-horizon computer-use agents can chain benign-looking actions into scope violations. WDM is an actor-independent runtime monitor that models decision-sufficient state, predicts candidate-action effects, and propagates context across steps.",
+      "llm_tldr_cn": "长程编码与计算机使用任务中，单步看似无害的操作可能在多步后累积成数据泄露或权限越界，而逐步人工审批会形成效率瓶颈。作者提出世界决策模型 WDM，把任务上下文压缩为决策充分状态，用并行的类型化决策查询预测候选动作后果，并以决策链在连续步骤间传播状态与观测。该框架与具体执行智能体解耦，可在运行时拦截风险动作，为长程计算机使用智能体的可靠部署提供监控思路。",
+      "llm_tldr": "长程编码与计算机使用任务中，单步看似无害的操作可能在多步后累积成数据泄露或权限越界，而逐步人工审批会形成效率瓶颈。作者提出世界决策模型 WDM，把任务上下文压缩为决策充分状态，用并行的类型化决策查询预测候选动作后果，并以决策链在连续步骤间传播状态与观测。该框架与具体执行智能体解耦，可在运行时拦截风险动作，为长程计算机使用智能体的可靠部署提供监控思路。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "Reinforcement learning and benchmark evaluation for computer use agents in multi step cross application workflows.",
+      "matched_requirement_id": "req-9",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.02298v1",
+      "source": "arxiv",
+      "title": "WebRelay: Plan-First Synthesis of Verifiable Long-Horizon Tasks for Browser Agents",
+      "abstract": "Long-horizon browser tasks require agents to gather live evidence across websites, carry intermediate values across steps, and synthesize structured artifacts. However, agents may rely on parametric knowledge rather than page content, thus producing plausible yet unsupported results. Furthermore, answer-only grading misses such failures in the execution process. Therefore, we address this with WebRelay, a plan-first, phrase-last synthesis framework that locks cross-site routes, deliverables, and trajectory-checkable requirements over a 517-site typed information-flow graph before a language model chooses entities and phrases goals, yielding 3,549 tasks. From this pool, we curate LH-LiveWeb, 100 human-audited live-web tasks across 100 distinct hosts with page-grounded, drift-tolerant answer keys, evaluated across artifact, process, and answer layers from recorded trajectories and screenshots. To unify execution, training, and evaluation, we develop BrowseHarness, an integrated browser infrastructure that pairs consistent live interaction with grounding gates filtering covert execution shortcuts from teacher trajectories. On LH-LiveWeb, seven frontier models achieve 45.0% to 70.0% strict success, averaging 56.7%, whereas answer-only grading overstates performance by 18 to 33 percentage points. Comparing four agent harnesses across the same five frontier models reveals a performance spread of nearly 20 points, with BrowseHarness ranking highest in mean delivery and performing on par with the best in strict success. Fine-tuning Qwen3.5-9B and Qwen3.5-27B solely on 733 verified WebRelay trajectories lifts strict success from 10.3% and 14.7% to 35.0% and 57.3%, placing the 27B model within the frontier range, and these gains transfer to three external web benchmarks.",
+      "authors": [
+        "Chenting Xu",
+        "Chuang Peng",
+        "Zilin Guo",
+        "Qiang Lin",
+        "Yichen Liu",
+        "Tiankuo Yao",
+        "Mingqian Li",
+        "Zheng Ma",
+        "Zehuan Wu",
+        "Lewei Lu",
+        "Dan Xu"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-12-01 17:43:32+00:00",
+      "link": "https://arxiv.org/pdf/2612.02298v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "plan-first synthesis of verifiable long-horizon browser agent tasks",
+      "llm_evidence_cn": "面向浏览器智能体的可验证长程任务合成与基准",
+      "llm_evidence": "面向浏览器智能体的可验证长程任务合成与基准",
+      "canonical_evidence": "面向浏览器智能体的可验证长程任务合成与基准",
+      "llm_tldr_en": "WebRelay synthesizes verifiable long-horizon browser tasks that force agents to gather live cross-site evidence, yielding LH-LiveWeb with 100 human-audited live-web tasks.",
+      "llm_tldr_cn": "长程浏览器任务要求智能体跨网站采集实时证据并传递中间值，但现有智能体易依赖参数知识给出貌似合理却无依据的答案，且仅看答案的评分无法捕捉过程失败。作者提出WebRelay，在517站点信息流图上先锁定跨站路线与可检验要求，再让语言模型选择实体与措辞，生成3549个任务。从中人工审核出含100个实时网页任务的LH-LiveWeb。该工作为浏览器智能体提供了可验证的长程评测基准。",
+      "llm_tldr": "长程浏览器任务要求智能体跨网站采集实时证据并传递中间值，但现有智能体易依赖参数知识给出貌似合理却无依据的答案，且仅看答案的评分无法捕捉过程失败。作者提出WebRelay，在517站点信息流图上先锁定跨站路线与可检验要求，再让语言模型选择实体与措辞，生成3549个任务。从中人工审核出含100个实时网页任务的LH-LiveWeb。该工作为浏览器智能体提供了可验证的长程评测基准。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "benchmarks and evaluation protocols for GUI agents on realistic computer tasks",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

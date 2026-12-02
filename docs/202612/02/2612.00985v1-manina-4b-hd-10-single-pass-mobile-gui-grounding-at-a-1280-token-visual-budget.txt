@@ -1,0 +1,295 @@
+Manina-4B-HD-1.0: Single-Pass Mobile GUI Grounding
+at a 1,280-Token Visual Budget
+Henry Yuan
+Manina AI
+https://manina.ai
+·
+https://huggingface.co/manina-ai/Manina-4B-HD-1.0
+Abstract
+Graphical user interface (GUI) agents operating on real mobile devices require accurate
+visual grounding under tight compute and resolution budgets. Standard vision-language
+models (VLMs) formulate click localization as autoregressive coordinate token generation,
+incurring multi-step decoding latency and exhibiting systematic errors on unlabeled mobile
+icons and wide interactive rows. We present Manina-4B-HD-1.0, a 4-billion-parameter
+single-pass GUI grounding model built on Qwen/Qwen3.5-4B. Operating within a strict
+cap of 1,280 visual tokens per screen in a single forward pass—without multi-turn zoom-
+in cropping or test-time ensembles—Manina-4B-HD-1.0 achieves 96.81% (485/501) on
+ScreenSpot-v2 mobile and 94.18% (1,198/1,272) (support kl) / 94.34% (1,200/1,272)
+(support kl iou) across the full ScreenSpot-v2 benchmark, cutting mobile icon localiza-
+tion errors by 36.4% relative to the Qwen/Qwen3.5-4B base model at the identical visual
+token budget and outperforming 8B-scale baselines such as UI-Venus-1.5-8B (96.6%). In
+downstream end-to-end evaluation across all 133 native iOS tasks of iOSWorld under strict
+Vision-Only observation (zero XML accessibility trees), pairing Manina-4B-HD-1.0 with
+gpt-4o-2024-11-20 reaches 26.3% full-task pass rate (65.5% rubric criterion satisfaction),
+matching Claude Opus 4.6 (26.3%) and surpassing GPT-5.4 (20.3%). Open research weights
+and reproducible evaluation code are available at https://huggingface.co/manina-ai/
+Manina-4B-HD-1.0.
+1
+Introduction
+Driving unmodified smartphones—where third-party application accessibility trees are unavail-
+able or restricted by the operating system—reduces every interaction step to pure visual ground-
+ing from raw screenshots [1, 2]. In hardware-in-the-loop mobile environments (such as external
+Bluetooth/USB human-interface controllers paired with live screen capture), localization models
+face two competing constraints:
+1. Token Efficiency and Single-Pass Execution: High-resolution mobile screenshots
+(1170 × 2532 and above) rapidly exhaust VLM context budgets, while autoregressive
+coordinate generation requires a dozen or more sequential decoding steps per query [3].
+2. Unlabeled Mobile Glyph Disambiguation: While modern 4B VLMs approach sat-
+uration on text-labeled buttons (> 99% on ScreenSpot-v2 mobile text), accuracy drops
+sharply on unlabeled mobile glyphs (share, settings, back, filter, and media controls) and
+wide list rows where single-point peak selection is poorly calibrated [4, 5].
+We release Manina-4B-HD-1.0 to provide a compact, reproducible reference model for
+single-pass GUI grounding. Built on Qwen/Qwen3.5-4B, Manina-4B-HD-1.0 replaces multi-step
+coordinate text generation with a lightweight spatial readout head that predicts target presence,
+localization quality, and bounding-box coordinates in one forward pass at ≤1,280 visual tokens.
+1
+arXiv:2612.00985v1  [cs.CV]  1 Dec 2026
+
+
+2
+Architecture and Spatial Decoding
+2.1
+Single-Pass Spatial Readout
+Given an input screenshot resized to at most 1,280 merged visual tokens (32 × 32 pixels per
+merged visual token) and a natural-language target description, Manina-4B-HD-1.0 encodes the
+image and query in a single forward pass through the Qwen/Qwen3.5-4B hybrid Gated DeltaNet
+and grouped-query attention backbone. Rather than decoding coordinate digits token-by-token,
+a lightweight ManinaLocatorHead reads out directly from the terminal query representation and
+visual token grid to produce:
+• a target presence score ppresent ∈[0, 1] indicating whether the queried control is visible on
+screen;
+• a normalized bounding box ˆB = (x1, y1, x2, y2) ∈[0, 1]4 (with click center (ˆx, ˆy)) regressed
+over candidate visual tokens; and
+• an estimated localization quality score piou ∈[0, 1], yielding a joint confidence c = ppresent ·
+piou.
+2.2
+Distribution-Consistent Candidate Selection
+Under uniform spatial supervision over ground-truth boxes covering NB visual patches, patch-
+level probability mass scales inversely with box area (∝1/NB), causing naive single-patch
+arg max selection to systematically penalize wide list rows and banners.
+At inference time,
+Manina-4B-HD-1.0 ranks the top-K (K = 16) candidate boxes via spatial support consistency
+(support kl), minimizing the Kullback–Leibler divergence between a uniform support distribu-
+tion over candidate box ˆBi and the predicted spatial distribution over the visual grid, optionally
+weighted by predicted IoU quality (support kl iou).
+2.3
+Evaluation Integrity
+Manina-4B-HD-1.0 is built on Qwen/Qwen3.5-4B with strictly zero end-user screenshots, logs,
+or interaction traces. All training data underwent perceptual hash (64-bit dHash) and exact
+SHA-256 decontamination against ScreenSpot-v2 evaluation images prior to training.
+3
+Experiments and Results
+3.1
+ScreenSpot-v2 Grounding Benchmark
+We evaluate Manina-4B-HD-1.0 and the unmodified Qwen/Qwen3.5-4B base model under a
+deterministic single-pass protocol across all 1,272 examples of ScreenSpot-v2 [1, 2]:
+• Metric: Standard point-in-box click accuracy (predicted click center falls inside the
+ground-truth box).
+• Single-Pass, Deterministic: Greedy single forward pass per query, zero iterative zoom-
+in cropping, zero multi-sample voting, and zero test-time model ensembles.
+• Matched-Budget Base Control: Qwen/Qwen3.5-4B is evaluated with its official computer use
+tool-call prompt (enable thinking=False, greedy decoding) at both the exact matched
+budget (1,280 visual tokens) and an expanded 3.1× budget (4,000 visual tokens).
+As shown in Table 1, Qwen/Qwen3.5-4B already reaches 99.31% (288/290) on ScreenSpot-
+v2 mobile text at 1,280 tokens, whereas unlabeled mobile icons lag at 89.57% (189/211) and
+2
+
+
+Table 1: ScreenSpot-v2 click accuracy (%).
+All Manina-4B-HD-1.0 and Qwen/Qwen3.5-4B
+results are single-model, single-pass deterministic evaluations with zero zoom-in cropping.
+Model
+Params
+Max Vis
+Mobile (501)
+Desktop
+Web
+All
+Tokens
+Text
+Icon
+Total
+(334)
+(437)
+(1,272)
+Published Reference Models
+GUI-Owl-1.5-4B [5]
+4B
+—
+—
+—
+94.3
+—
+—
+—
+UI-Venus-1.5-2B [4]
+2B
+—
+—
+—
+95.4
+—
+—
+—
+UI-Venus-1.5-8B [4]
+8B
+—
+—
+—
+96.6
+—
+—
+—
+Base Model Baselines (Official computer use Prompt, Greedy)
+Qwen/Qwen3.5-4B
+4B
+1,280
+99.31
+89.57
+95.21
+93.41
+90.39
+93.08
+Qwen/Qwen3.5-4B
+4B
+4,000
+99.31
+88.15
+94.61
+94.01
+91.53
+93.40
+Ours (Single Forward Pass, Zero Zoom-In)
+Manina-4B-HD-1.0 (support kl)
+4B
+1,280
+99.31
+93.36
+96.81
+94.91
+90.62
+94.18
+Manina-4B-HD-1.0 (support kl iou)
+4B
+1,280
+99.31
+92.89
+96.61
+95.21
+91.08
+94.34
+degrade slightly to 88.15% when simply increasing resolution to 4,000 tokens. At the iden-
+tical 1,280-token cap, Manina-4B-HD-1.0 raises mobile icon accuracy to 93.36% (197/211),
+cutting icon errors by 36.4% and achieving 96.81% (485/501) on ScreenSpot-v2 mobile along-
+side 94.18% (1,198/1,272) (support kl) / 94.34% (1,200/1,272) (support kl iou) overall.
+On held-out native Retina smartphone screens spanning English and dense Simplified Chinese
+applications, single-pass element grounding sustains > 93% accuracy (92.6% English, 93.9%
+Simplified Chinese) at ∼300 ms warm latency on Hugging Face ZeroGPU.
+3.2
+Downstream Multi-Step iOS Control on iOSWorld (Vision-Only)
+To assess end-to-end utility in multi-step mobile workflows without accessibility metadata, we
+evaluate Manina-4B-HD-1.0 (1,280 tokens, support kl) as the coordinate grounder paired with
+gpt-4o-2024-11-20 as the high-level planner across all 133 native tasks of iOSWorld [6] under
+the strict Vision-Only modality (raw screenshots only, zero XML accessibility trees, scored by
+the official rubric judge).
+Table 2: End-to-end iOSWorld evaluation under strict Vision-Only observation (133 tasks, 0
+XML accessibility trees). Official frontier Vision-Only baselines are taken from the iOSWorld
+benchmark [6].
+System / Model (Vision-Only)
+Grounding
+Single-App
+Multi-App
+Memory
+Full Pass
+Rubric
+(27)
+(60)
+(46)
+(133)
+Sat.
+Claude Sonnet 4.6 [6]
+End-to-end VLM
+77.8
+18.3
+13.0
+28.6
+—
+Gemini 3 Flash [6]
+End-to-end VLM
+70.4
+13.3
+21.7
+27.8
+—
+Claude Opus 4.6 [6]
+End-to-end VLM
+70.4
+20.0
+8.7
+26.3
+—
+GPT-5.4 [6]
+End-to-end VLM
+63.0
+11.7
+6.5
+20.3
+—
+Qwen3.5 35B-A3B [6]
+End-to-end VLM
+40.7
+6.7
+4.3
+12.8
+—
+Manina-4B-HD-1.0 + GPT-4o
+Manina-4B-HD
+55.6
+20.0
+17.4
+26.3
+65.5
+Table 2 shows that delegating visual localization to Manina-4B-HD-1.0 enables an earlier-
+generation planner (gpt-4o-2024-11-20) to reach 26.3% (35/133) full-task pass rate and
+65.5% rubric criterion satisfaction (88.0% on Single-App rubrics), matching Claude Opus 4.6
+(26.3%), outperforming GPT-5.4 by +6.0 percentage points (20.3%), and tying the highest
+Vision-Only Multi-App pass rate (20.0%).
+3
+
+
+4
+Usage and Production Deployment Context
+Manina-4B-HD-1.0 provides static bounding-box and tap-point localization for research and
+evaluation when given a concrete visible element description:
+from manina_hd import ManinaHDLocator
+locator = ManinaHDLocator.from_pretrained("manina-ai/Manina-4B-HD-1.0")
+pred = locator.locate("screenshot.png", "share button in the top bar")
+print(pred.point, pred.box, pred.confidence)
+For real-time closed-loop smartphone execution without invoking a multi-second VLM plan-
+ner on every frame, a companion 640-token production model (Manina-4B-Lite-1.0, served
+via https://manina.ai/docs/api) combines visual localization with single-pass action pre-
+diction (TAP, 4-way SWIPE, TYPE, KEY, BACK, HOME, OPEN, WAIT, DONE), plan-step tracking, and
+calibrated handback in ∼72–83 ms P50 (/v1/locate) and ∼113 ms P50 (/v1/act) on dedi-
+cated CUDA-Graph infrastructure.
+5
+Conclusion
+Manina-4B-HD-1.0 demonstrates that a 4B hybrid vision-language backbone equipped with a
+single-pass spatial readout head and distribution-consistent decoding outperforms larger 8B
+GUI grounding models on mobile interfaces within a 1,280-token visual budget, while lifting
+pixel-only multi-step iOS agents to frontier-model parity without accessibility trees.
+References
+[1] K. Cheng, Q. Sun, Y. Chu, F. Xu, Y. Li, J. Zhang, and Z. Wu. SeeClick: Harnessing GUI
+grounding for advanced visual GUI agents. arXiv preprint arXiv:2401.10935, 2024.
+[2] Z. Wu, Z. Wu, F. Xu, Y. Wang, Q. Sun, C. Jia, K. Cheng, Z. Ding, L. Chen, P. P. Liang, and
+Y. Qiao. OS-Atlas: A foundation action model for generalist GUI agents. arXiv preprint
+arXiv:2410.23218, 2024.
+[3] Qwen Team. Qwen3-VL technical report. arXiv preprint arXiv:2511.21631, 2025.
+[4] Ant Group Venus Team. UI-Venus-1.5 technical report. arXiv preprint arXiv:2602.09082,
+2026.
+[5] X. Ye, B. Zhang, H. Xu, et al. Mobile-Agent-v3 / GUI-Owl-1.5: Foundational GUI agent
+models. arXiv preprint arXiv:2602.16855, 2026.
+[6] L. Jang et al.
+iOSWorld: A benchmark for personally intelligent phone agents.
+arXiv
+preprint arXiv:2606.09764, 2026.
+4

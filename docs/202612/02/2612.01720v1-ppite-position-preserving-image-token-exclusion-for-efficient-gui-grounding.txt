@@ -1,0 +1,1104 @@
+PéPITE: Position-Preserving Image Token Exclusion
+for Efficient GUI Grounding
+Avshalom Manevich
+Emrick Sinitambirivoutin
+H Company
+{avshalom.manevich, emrick.birivoutin}@hcompany.ai
+Abstract
+GUI-grounding models, which map a natural-language instruction and a screenshot
+to a click position, are core to computer-use agents, and image tokens account
+for most of their serving cost: prefill compute, KV-cache memory, and image-
+embedding-cache capacity. We introduce Position-Preserving Image Token Exclu-
+sion (PéPITE), a training-free method that scores each image token’s redundancy
+by mean pairwise cosine similarity of the vision-encoder embeddings and drops
+the most redundant fraction ρ. Most token-reduction methods merge tokens or
+renumber the remaining tokens, which discards the spatial identity that localization
+depends on; concurrent GUI-specific methods keep positions but select tokens
+from pixel statistics or with a trained scorer conditioned on the instruction, which
+prevents caching. PéPITE leaves each remaining token at its original 2D position
+and scores the image alone, so a pruned image is encoded once and reused across
+requests. We evaluate seven open-source grounding models on ScreenSpot-v2 and
+ScreenSpot-Pro against random pruning at the same token budget and downscaling.
+At ρ = 0.5, five of the models lose a median of 1.2 points on ScreenSpot-v2 and
+3.0 on ScreenSpot-Pro, while the other two degrade severely; we analyze their
+errors and propose an explanation for each. In a simulated agent workload, serving
+throughput rises by a mean of 29% without vLLM’s embedding cache and 44%
+with it. The savings in KV-cache and embedding-cache memory matter most on
+the consumer and edge hardware where 3B–9B grounding models run locally.
+Mechanistic analyses of the hybrid-attention Qwen3.5 architecture offer a possible
+explanation for why the score selects well: the model’s recurrent update gates
+already down-weight high-redundancy tokens, and pruning does not reduce the
+attention mass on the grounding target. We release a vLLM implementation and
+the experiment code.
+1
+Introduction
+At each step of a trajectory, a computer-use agent’s GUI-grounding model receives a natural-language
+instruction and a screenshot and predicts the pixel coordinates of the next click [Cheng et al., 2024,
+Qin et al., 2025]. Image tokens dominate these prompts: a desktop screenshot occupies thousands
+of tokens, the instruction a few dozen. The vision context therefore determines prefill compute,
+KV-cache size, and the capacity of the image-embedding cache that serving engines use to avoid
+re-encoding a recurring image [Kwon et al., 2023].
+Screenshots contain large uniform regions, so many of their tokens are redundant. Localization,
+however, depends on where each token sits, and pruning can damage the spatial information grounding
+needs [Endo et al., 2025, Huang et al., 2026, Sun et al., 2026]. PéPITE drops tokens before the
+language model runs, leaves each remaining token at its original 2D position, and scores the image
+40th Conference on Neural Information Processing Systems (NeurIPS 2026). Workshop: SLMs for Agentic Systems
+(SLM-Agents).
+arXiv:2612.01720v1  [cs.CV]  1 Dec 2026
+
+
+0.0
+0.1
+0.3
+0.5
+0.7
+0.9
+pruning ratio ρ
+0
+20
+40
+60
+80
+100
+ScreenSpot-v2 accuracy (%)
+ρ = 0.5
+UI-Venus-7B
+GUI-Owl-7B
+Holo-3.1-4B
+Jedi-3B
+UI-TARS-1.5-7B
+GLM-4.1V-9B
+Holo-3.1-9B
+(a) ScreenSpot-v2 accuracy against the pruning ratio ρ.
+1
+2
+3
+screenshots per request
+0
+10
+20
+30
+40
+Δ requests/s (%)
+UI-Venus-7B
+GUI-Owl-7B
+Holo-3.1-4B
+Jedi-3B
+UI-TARS-1.5-7B
+GLM-4.1V-9B
+Holo-3.1-9B
+(b) Requests served per second at ρ=0.5, relative to the
+unpruned model (protocol in Appendix C).
+Figure 1: Grounding accuracy (a) and serving throughput (b) under PéPITE.
+independently of the instruction, so a pruned image is encoded once and cached; at ratio ρ, the
+embedding cache holds 1/(1 −ρ) times as many images.
+Our contributions are: (i) a redundancy score computed on the vision-encoder output and independent
+of the instruction, which leaves each remaining token at its original 2D position, so pruned images
+can be cached; (ii) a vLLM implementation for the three model families we evaluate that caches the
+pruned embeddings with their sparse positions and, in a simulated agent workload, raises serving
+throughput by a mean of 29% without vLLM’s embedding cache and 44% with it; (iii) an evaluation
+of seven grounding models against random-pruning and downscaling baselines, in which five tolerate
+half the image tokens and two do not, and, on the two Holo-3.1 models, a comparison with a diversity-
+based selector (DivPrune); and (iv) an error analysis of the two failures, including a directed-pruning
+experiment consistent with a token-counting explanation for Holo-3.1-9B, and a renumbering ablation
+showing that the original positions are essential.
+2
+Methodology
+Token exclusion.
+Let e1, . . . , eN be the vision-encoder output embeddings of one image. We score
+each token’s redundancy as its mean cosine similarity to the rest of the image,
+ri =
+1
+N −1
+X
+j̸=i
+e⊤
+i ej
+∥ei∥∥ej∥,
+(1)
+and exclude the ⌈ρN⌉highest-scoring tokens; the ratio ρ is the method’s only hyperparameter.
+Following the literature, we call this pruning. The remaining tokens keep their original 2D M-RoPE
+grid coordinates (t, h, w) [Wang et al., 2024]; since M-RoPE advances the position of the text after
+an image by the image’s grid size rather than its token count, that text keeps its positions. Keeping
+these coordinates is essential (§4).
+The score in Eq. 1 does not depend on the instruction, unlike instruction-conditioned criteria [Chen
+et al., 2024, Zhang et al., 2025, Ouyang et al., 2026], whose selection must be recomputed for every
+request and cannot be cached. Methods that reduce tokens directly from the screenshot’s pixels
+[Li et al., 2026b, Wang et al., 2026] also ignore the instruction. PéPITE instead prunes after the
+vision encoder, so the encoder sees the whole screenshot and redundancy is scored on the features the
+language model receives; in exchange, the encoder saves no compute.
+Serving integration.
+We implement PéPITE in vLLM [Kwon et al., 2023], alongside its existing
+video pruning [Bagrov et al., 2025]: scoring runs once per image at encode time, the processor emits
+one placeholder per kept token, and the kept tokens’ positions are cached with their embeddings.
+2
+
+
+Table 1: Accuracy (%) at ρ=0.5. 95% confidence intervals: ±1.3–2.7 (ScreenSpot-v2), ±1.8–2.5
+(ScreenSpot-Pro).
+ScreenSpot-v2
+ScreenSpot-Pro
+Model
+unpruned
+PéPITE
+downscaled
+random
+unpruned
+PéPITE
+downscaled
+random
+UI-Venus-7B
+93.7
+92.9
+94.3
+87.7
+50.2
+42.0
+46.8
+29.4
+GUI-Owl-7B
+92.6
+91.0
+91.9
+85.3
+51.8
+48.8
+47.9
+34.1
+Holo-3.1-4B
+92.8
+92.5
+91.3
+72.4
+66.2
+65.3
+59.0
+24.1
+Jedi-3B
+88.8
+82.4
+89.1
+65.8
+36.3
+20.3
+36.7
+21.8
+Holo-3.1-9B
+93.9
+57.7
+92.9
+53.0
+69.5
+21.4
+61.8
+15.1
+UI-TARS-1.5-7B
+90.1
+88.9
+89.4
+78.6
+44.0
+40.2
+39.3
+22.7
+GLM-4.1V-9B
+81.3
+78.0
+79.9
+74.5
+25.5
+24.4
+22.1
+15.7
+3
+Experiments
+Models.
+We evaluate seven open-source grounding models (3B–9B): Holo-3.1-4B/9B [H Company,
+2026], UI-Venus-7B [Gu et al., 2025], GUI-Owl-7B [Ye et al., 2025], Jedi-3B [Xie et al., 2025],
+UI-TARS-1.5-7B [Qin et al., 2025], and GLM-4.1V-9B [GLM-V Team et al., 2025].
+Benchmarks and protocol.
+Unless stated otherwise, we prune at ρ=0.5.
+Efficiency: we send 256 grounding requests at concurrency 64, each with one to three screenshots and
+a 128-token output, with and without pruning on the same vLLM build. Every screenshot is unique,
+so no cache can reuse work and the measured gain comes from pruning alone. A simulated agent
+workload then sends the last three screenshots at each step, with and without vLLM’s embedding
+cache, to measure the gain when screenshots recur (Appendix C).
+Accuracy: ScreenSpot-v2 [Wu et al., 2025] (1,271 items; mobile, desktop and web) and ScreenSpot-
+Pro [Li et al., 2025] (1,581; high-resolution professional apps with small targets), with greedy
+decoding and each model’s grounding prompt (Appendix C); a click inside the target box is correct.
+We also sweep ρ from 0.1 to 0.9 on ScreenSpot-v2 to find where accuracy starts to fall.
+Baselines: random selection and DivPrune’s diversity selection [Alvar et al., 2025], with PéPITE’s
+token budget and original positions, test whether the selection rule matters. Downscaling the screen-
+shot by 1/
+√
+2 per side tests whether selecting tokens beats sending a smaller image; it outperforms
+many token-reduction methods on general VQA [Liao et al., 2026] and matches PéPITE’s budget for
+four of the seven models (Appendix C).
+Token positions: to test whether the original 2D positions are necessary, we keep PéPITE’s selection
+and give the kept tokens either a single 1-D index, as for text, or consecutive column indices within
+each row. Applying each scheme without pruning separates its own cost from that of pruning. Di-
+vPrune and the position experiments run on the Holo-3.1 models in Hugging Face transformers, which
+matches our vLLM integration within 0.7 points; all other experiments use vLLM (Appendix C).
+4
+Results and discussion
+Efficiency.
+At ρ=0.5, pruning halves the image tokens and their KV-cache entries; it shortens the
+language-model prefill but not preprocessing or the vision encoder. With one screenshot per request,
+the seven models serve 19–33% more requests per second, and 22–41% more with three (Figure 1b;
+Table 10 in Appendix C). Because the score ignores the instruction, pruned images can also be stored
+in vLLM’s embedding cache. In the simulated agent workload, PéPITE gains 19–33% without that
+cache and 33–50% with it, and pruning and the cache together reach 1.9–2.1× the throughput of
+using neither (Table 2).
+Accuracy.
+Most models lose little accuracy under pruning (Figure 1a, Table 1): at ρ=0.3, six are
+within 2 points of their unpruned accuracy, and accuracy drops sharply only past ρ=0.5. At ρ=0.5,
+five of the seven models lose at most 3.2 points on ScreenSpot-v2 and 8.2 on ScreenSpot-Pro. Two
+do not tolerate pruning: Holo-3.1-9B degrades severely (ScreenSpot-v2: 93.9 →57.7) and Jedi-3B
+drops 16.0 points on ScreenSpot-Pro; the error analysis below separates the two failure modes.
+3
+
+
+Comparison with baselines.
+Random pruning loses more accuracy than PéPITE in 13 of 14
+comparisons, often far more (Holo-3.1-4B on ScreenSpot-v2: −20.4 points versus −0.3; Table 1).
+The exception, Jedi-3B on ScreenSpot-Pro (21.8 vs. 20.3), follows from its input downscaling (see
+the error analysis). DivPrune does worse than random in three of four comparisons (Table 3): it keeps
+one token per cluster of similar tokens and so discards repeated text and icons. Downscaling is a
+stronger baseline. On ScreenSpot-v2, excluding Holo-3.1-9B, the median loss is 0.7 points under
+downscaling and 1.4 under PéPITE. On ScreenSpot-Pro, PéPITE beats downscaling for every tolerant
+model whose downscaled input has the same number of tokens (Holo-3.1-4B +6.3, GUI-Owl-7B and
+UI-TARS-1.5-7B +0.9), and also for GLM-4.1V-9B (+2.3), whose downscaled inputs keep 1.3×
+more tokens. Downscaling wins for UI-Venus-7B, whose downscaled inputs keep 1.4× more tokens,
+and for the two failing models (Jedi-3B’s downscaled inputs keep 1.9× more; Appendix C). PéPITE
+is thus most useful on high-resolution screens, where downscaling lowers the resolution of every
+element.
+Token positions.
+Table 4 tests whether the original positions are necessary. A single 1-D index, as
+for text, costs Holo-3.1-4B 38 points even without pruning because it discards the 2D layout, so it
+cannot isolate the effect of pruning. Compacting the columns within each row can: without pruning it
+changes no position, and after pruning it moves each row’s kept tokens left onto consecutive columns.
+A model that reads positions should then click left of its target, and Holo-3.1-4B does: it drops from
+92.6 to 39.2 on ScreenSpot-v2, and on ScreenSpot-Pro its right-half clicks land 33% of the width to
+the left with no vertical error (Table 5), so the 4B depends on the original positions. Holo-3.1-9B
+drifts the same way under PéPITE without any renumbering, which suggests that it partly counts the
+kept tokens (see below).
+Error analysis.
+The two models that do not tolerate pruning fail in different ways. Table 5 reports
+the mean signed click error: ∆x is the predicted minus the true horizontal position, averaged over
+targets in each screen half, and ∆y is the same for the vertical position.
+Jedi-3B: input resolution. Jedi-3B’s errors have no consistent direction: its right-half errors do not
+grow, and its left-half errors shift slightly right. We attribute its failure to input resolution: Jedi caps
+its input near 1080p, so 4K screenshots arrive already downscaled and contain little redundancy, and
+on ScreenSpot-Pro PéPITE selects no better than random.
+Holo-3.1-9B: a token-counting hypothesis. Holo-3.1-9B’s clicks shift left, by 21% of screen width
+for right-half targets, with under 1% vertical error; its base model, Qwen3.5-9B, behaves the same
+way (Table 5; Appendix B). We hypothesize that the 9B computes x partly by counting the kept
+tokens to the target’s left instead of reading their positions. If so, removing tokens right of the target
+should not move the click, while removing them left of it should. We remove 25% of each image’s
+tokens only left of the target, only right of it, or anywhere (Table 7 in Appendix A). Left-only removal
+drops Holo-3.1-9B from 93.3 to 33.2 on ScreenSpot-v2 and shifts its clicks 10.8% of the width to the
+left; right-only removal leaves it at 92.6 with no shift. Holo-3.1-4B loses accuracy under left-only
+removal, but its clicks do not move. The 9B shifts about a third as far as counting alone predicts, so it
+appears to use both the positions and the count.
+Mechanistic support.
+Two observations on the Qwen3.5 base models suggest that the score
+removes tokens the model itself treats as unimportant. Most Qwen3.5 layers are gated-DeltaNet
+layers [Yang et al., 2025b], which add each token to a fixed-size memory, weighted by a write gate βt.
+Across image tokens, βt falls as the redundancy score rises (Spearman −0.74 for the 4B and −0.71
+Table 2: Throughput gain in the simulated
+agent workload.
+Model
+no cache
+cache
+both
+Holo-3.1-4B
++27%
++38%
++91%
+Holo-3.1-9B
++27%
++42%
++90%
+UI-Venus-7B
++30%
++47%
++102%
+GUI-Owl-7B
++33%
++50%
++101%
+Jedi-3B
++19%
++33%
++104%
+UI-TARS-1.5-7B
++31%
++48%
++103%
+GLM-4.1V-9B
++33%
++49%
++109%
+Table 3: Accuracy (%) of Holo-3.1 by selection rule,
+ρ=0.5.
+Model Benchmark
+unpruned PéPITE random DivPrune
+4B
+ScreenSpot-v2
+92.7
+92.6
+73.1
+60.2
+ScreenSpot-Pro
+66.0
+64.9
+23.5
+14.0
+9B
+ScreenSpot-v2
+93.9
+57.8
+52.8
+39.7
+ScreenSpot-Pro
+69.4
+20.8
+14.7
+16.4
+4
+
+
+Table 4: ScreenSpot-v2 accuracy (%) of
+Holo-3.1 by position scheme, ρ=0.5.
+Positions
+4B
+9B
+original, no pruning
+92.7
+93.9
+1-D, no pruning
+54.7
+62.3
+original (PéPITE)
+92.6
+57.8
+compacted columns
+39.2
+36.1
+1-D
+53.2
+27.8
+Table 5: Mean signed click error on ScreenSpot-Pro (%
+of screen size), ρ=0.5; unpruned in parentheses.
+Model
+∆x, left half
+∆x, right half
+∆y
+Holo-3.1-4B
++2.7 (+3.2)
+−3.7 (−3.5)
+−0.3 (+0.2)
+Jedi-3B
++7.7 (+4.5)
+−3.6 (−4.0)
++0.3 (−0.6)
+Holo-3.1-9B
+−2.1 (+3.9)
+−20.8 (−3.7)
+−0.8 (−0.4)
+Qwen3.5-9B
+−3.7 (+1.8)
+−18.2 (+0.9)
+−2.3 (−1.9)
+compacted columns
+Holo-3.1-4B
+−6.1 (+3.1)
+−32.6 (−3.5)
+−0.1 (+0.2)
+for the 9B, first recurrent layer), so the tokens PéPITE removes are those these layers already store
+weakly. Pruning also does not reduce the share of attention from the answer position to the target’s
+tokens (9B median: 0.006 →0.008 over 105 items). Both results are correlations and do not show
+that the model ignores the removed tokens (Figure 3, Appendix A).
+5
+Related work
+Efficient GUI agents.
+Three concurrent preprints reduce screenshot tokens for GUI agents. FocusUI
+[Ouyang et al., 2026] trains an instruction-conditioned scorer, so its selection is recomputed for every
+instruction, and replaces each run of dropped tokens with a placeholder to keep positions continuous.
+AQuaUI [Li et al., 2026b] builds an adaptive quadtree over the screenshot and merges each leaf into
+one token, keeping the retained tokens’ spatial positions. PixelPrune [Wang et al., 2026] removes
+predictable patches by pixel-level predictive coding before the vision encoder, which also saves
+encoder compute. Like AQuaUI and PixelPrune, PéPITE is training-free and ignores the instruction;
+it scores the encoder’s output instead of pixels and drops tokens without merging them. Other work
+compresses multi-step histories [Chen et al., 2025, Xu et al., 2026, Li et al., 2026a, Abaskohi et al.,
+2026] or the KV cache [Wan et al., 2024].
+Image token pruning and merging.
+Attention-based methods rank tokens inside the language
+model [Chen et al., 2024, Zhang et al., 2025]; encoder-side criteria, like ours, score tokens before
+the language model runs [Yang et al., 2025a]; DivPrune [Alvar et al., 2025] selects for embedding
+diversity. Merging [Bolya et al., 2023, Shang et al., 2025] and learned compressors [Li et al., 2023,
+Alayrac et al., 2022, Cai et al., 2025] discard spatial identity. Liao et al. [2026] show that downscaling
+matches or beats many token-reduction methods on general VQA; we adopt it as a baseline (§4).
+Pruning can also damage spatial information: attention-based criteria are biased toward removing the
+top of the image [Endo et al., 2025], pruning disrupts the model’s spatial reference frame [Huang
+et al., 2026], and some RoPE positions act as implicit coordinates [Sun et al., 2026].
+6
+Conclusion
+PéPITE prunes image tokens without training, scores the image without the instruction, and leaves
+each remaining token at its original 2D position. At ρ=0.5, five of seven grounding models lose a
+median of 1.2 points on ScreenSpot-v2 and 3.0 on ScreenSpot-Pro, and in a simulated agent workload
+serving throughput rises by a mean of 29% without vLLM’s embedding cache and 44% with it.
+Three results apply beyond PéPITE: the original positions are necessary (compacting the columns
+drops Holo-3.1-4B from 92.6 to 39.2); the selection rule affects accuracy (redundancy beats random
+selection in 13 of 14 comparisons, and diversity selection does worse than random in three of four);
+and tolerance depends on the model (Jedi-3B’s inputs arrive already downscaled, and Holo-3.1-9B
+appears to partly count tokens). We release the vLLM implementation and the experiment code;
+Appendix D discusses limitations.
+References
+Amirhossein Abaskohi, Yuhang He, Peter West, Giuseppe Carenini, Pranit Chawla, and Vibhav
+Vineet. Revision: Scaling computer-use agents via temporal visual redundancy reduction, 2026.
+arXiv:2605.11212.
+5
+
+
+Jean-Baptiste Alayrac et al. Flamingo: a visual language model for few-shot learning. In NeurIPS,
+2022. arXiv:2204.14198.
+Saeed Ranjbar Alvar et al. Divprune: Diversity-based visual token pruning for large multimodal
+models. In CVPR, 2025. arXiv:2503.02175.
+Natan Bagrov et al. Efficient video sampling: Pruning temporally redundant tokens for faster vlm
+inference, 2025. arXiv:2510.14624.
+Daniel Bolya et al. Token merging: Your vit but faster. In ICLR, 2023. arXiv:2210.09461.
+Mu Cai et al. Matryoshka multimodal models. In ICLR, 2025. arXiv:2405.17430.
+Gongwei Chen, Xurui Zhou, Rui Shao, Yibo Lyu, Kaiwen Zhou, Shuai Wang, Wentao Li, Yinchuan
+Li, Zhongang Qi, and Liqiang Nie. Less is more: Empowering gui agent with context-aware
+simplification. In ICCV, 2025.
+Liang Chen et al. An image is worth 1/2 tokens after layer 2: Plug-and-play inference acceleration
+for large vision-language models. In ECCV, 2024. arXiv:2403.06764.
+Kanzhi Cheng et al. Seeclick: Harnessing gui grounding for advanced visual gui agents. In ACL,
+2024. arXiv:2401.10935. Introduces ScreenSpot.
+Mark Endo et al. Feather the throttle: Revisiting visual token pruning for vision-language model
+acceleration. In ICCV, 2025. arXiv:2412.13180.
+GLM-V Team, Wenyi Hong, et al. Glm-4.1v-thinking: Towards versatile multimodal reasoning with
+scalable reinforcement learning, 2025. arXiv:2507.01006.
+Zhangxuan Gu et al. Ui-venus technical report: Building high-performance ui agents with rft, 2025.
+arXiv:2508.10833.
+H Company. Holo3.1: Fast & local computer use agents, 2026. URL https://huggingface.co/
+Hcompany/Holo-3.1-9B.
+Yihong Huang et al. Nüwa: Mending the spatial integrity torn by vlm token pruning. In ICLR, 2026.
+arXiv:2602.02951.
+Woosuk Kwon et al. Efficient memory management for large language model serving with pagedat-
+tention. In SOSP, 2023. arXiv:2309.06180.
+Daiqiang Li et al. Where and how to prune: An empirical study of visual token pruning for gui agent
+navigation, 2026a. arXiv:2603.26041.
+Junnan Li et al. Blip-2: Bootstrapping language-image pre-training with frozen image encoders and
+large language models. In ICML, 2023. arXiv:2301.12597.
+Kaixin Li et al. Screenspot-pro: Gui grounding for professional high-resolution computer use. In
+ACM Multimedia, 2025. arXiv:2504.07981.
+Yuankai Li, Tinghui Zhu, Ha Min Son, Zhe Zhao, Xin Liu, and Muhao Chen. Aquaui: Visual token
+reduction for gui agents with adaptive quadtrees, 2026b. arXiv:2605.19260.
+Chenfei Liao, Wensong Wang, Zichen Wen, Xu Zheng, et al. Are we using the right benchmark: An
+evaluation framework for visual token compression methods. In ACL, 2026. arXiv:2510.07143.
+Mingyu Ouyang et al. Focusui: Efficient ui grounding via position-preserving visual token selection,
+2026. arXiv:2601.03928.
+Yujia Qin et al.
+Ui-tars:
+Pioneering automated gui interaction with native agents, 2025.
+arXiv:2501.12326.
+Yuzhang Shang et al. Llava-prumerge: Adaptive token reduction for efficient large multimodal
+models. In ICCV, 2025. arXiv:2403.15388.
+6
+
+
+Zhichao Sun et al. Ivc-prune: Revealing the implicit visual coordinates in lvlms for vision token
+pruning. In ICLR, 2026. arXiv:2602.03060.
+Zhongwei Wan et al. Look-m: Look-once optimization in kv cache for efficient multimodal long-
+context inference. In Findings of EMNLP, 2024. arXiv:2406.18139.
+Nan Wang, Zhiwei Jin, Chen Chen, and Haonan Lu. Pixelprune: Pixel-level adaptive visual token
+reduction via predictive coding, 2026. arXiv:2604.00886.
+Peng Wang, Shuai Bai, et al. Qwen2-vl: Enhancing vision-language model’s perception of the world
+at any resolution, 2024. arXiv:2409.12191.
+Zhiyong Wu et al. Os-atlas: A foundation action model for generalist gui agents. In ICLR, 2025.
+arXiv:2410.23218. Introduces ScreenSpot-v2.
+Tianbao Xie et al. Scaling computer-use grounding via user interface decomposition and synthesis.
+In NeurIPS, 2025. arXiv:2505.13227. Introduces Jedi and OSWorld-G.
+Zhou Xu et al. Guipruner: Spatio-temporal token pruning for efficient high-resolution gui agents,
+2026. arXiv:2602.23235.
+Senqiao Yang et al. Visionzip: Longer is better but not necessary in vision language models. In
+CVPR, 2025a. arXiv:2412.04467.
+Songlin Yang et al. Gated delta networks: Improving mamba2 with delta rule. In ICLR, 2025b.
+arXiv:2412.06464.
+Jiabo Ye et al. Mobile-agent-v3: Fundamental agents for gui automation, 2025. arXiv:2508.15144.
+Introduces GUI-Owl.
+Yuan Zhang et al. Sparsevlm: Visual token sparsification for efficient vision-language model inference.
+In ICML, 2025. arXiv:2410.04417.
+7
+
+
+A
+Mechanism analysis of the Qwen3.5-9B failure
+The main text hypothesizes that the failure of Qwen3.5-9B (and of Holo-3.1-9B, post-trained from
+it) lies in the assembly of the output coordinate rather than in retrieval of the target. This appendix
+gives the observations behind this hypothesis and an intervention that tests it. Unless stated otherwise,
+the observational experiments use Qwen3.5-9B and Qwen3.5-4B (the failing model and its closest
+tolerant relative) on ScreenSpot-v2 at ρ=0.5, with coordinates expressed as fractions of screen width;
+the intervention uses the Holo-3.1 models.
+Error pattern.
+Clicks displace leftward while the vertical coordinate is largely unaffected (Table 5),
+and the damage grows with the target’s horizontal position: pruning turns 20% of targets in the left
+third of the screen into misses, 64% in the middle third, and 70% in the right third. The errors are
+bimodal rather than uniformly noisy: one subset of clicks stays nearly exact, and the failing subset
+displaces far leftward.
+A global rescale does not recover accuracy.
+If pruning compressed the model’s coordinate scale
+uniformly, dividing predictions by the fitted slope would repair it. It does not: rescaling lowers
+Qwen3.5-9B from 48.6% to 39.2% on a 100-item probe set (Holo-3.1-9B: 44% to 40%), because it
+displaces the exact clicks without repairing the failed ones. Together with the bimodal errors, this
+rules out a uniform compression of predicted x.
+Counting correlates with the displacement.
+For each pruned image we compute the fraction of
+tokens to the target’s left that pruning removed, which is the displacement a model would show if it
+derived x from the count of kept tokens to the target’s left instead of from their positions. This mask-
+predicted displacement correlates with the observed click displacement (r ≈0.55). On identical
+images and identical pruning masks, Qwen3.5-9B expresses about 63% of the predicted counting
+error and Qwen3.5-4B about 20%.
+Attention mass on the target is preserved.
+Both models run on identical inputs and masks (n=105,
+targets across the screen). At the end of prefill, pruning does not reduce the attention the answer
+position places on the target’s tokens (median at the last probed layer: 0.010 →0.012 for the 4B,
+0.006 →0.008 for the 9B), and the shift of the attention centroid is uncorrelated with the click error
+(r = −0.08/−0.13). Because attention is renormalized after pruning, preserved mass does not show
+that the model uses this evidence, but the 9B’s displaced clicks do not come from attending elsewhere.
+Position information remains decodable.
+A probe trained to read each image token’s column
+from the hidden states continues to track the true column under pruning, and the partial correlations
+show the count of kept tokens adds almost nothing beyond it (Table 6). The position information the
+method preserves is thus still present and readable in the hidden states of both models.
+Table 6: Column probe under pruning: correlation with the true column (r), and partial correlations
+given the counted column (rtrue|cnt) and the reverse (rcnt|true).
+Qwen3.5-4B
+Qwen3.5-9B
+Layer
+r
+rtrue|cnt
+rcnt|true
+r
+rtrue|cnt
+rcnt|true
+2
+0.61
+0.43
+−0.03
+0.50
+0.36
+−0.05
+16
+0.71
+0.44
+0.13
+0.50
+0.28
+0.06
+28
+0.53
+0.42
+−0.11
+0.37
+0.27
+−0.05
+The displacement appears where the answer is assembled.
+A second probe, trained on the final
+prompt token to predict the target’s x, localizes the failure (Figure 2): both models drift left mid-stack,
+the 4B’s late layers correct the drift, and the 9B’s correct it only partially, leaving a final displacement
+of −2.5% versus the 4B’s −0.2%. This is consistent with a difference in the late-layer mapping from
+attended evidence to the output coordinate rather than an encoding defect.
+The redundancy score aligns with the model’s own gating.
+In the gated-DeltaNet layers [Yang
+et al., 2025b], the write gate βt anticorrelates with our redundancy score (Spearman −0.74 / −0.71
+8
+
+
+5
+10
+15
+20
+25
+30
+layer
+7.5
+5.0
+2.5
+0.0
+decoded x shift (% width)
+Qwen3.5-9B
+Qwen3.5-4B
+Figure 2: At each layer, we train a linear probe on the unpruned run to predict the target’s x from the
+final prompt token’s hidden state (n=300; 180 train / 120 test; last-layer R2: 0.52/0.48 for 9B/4B),
+then apply the same probe to the pruned run of the same items. The curves show the mean change of
+its prediction, in % of screen width; negative is leftward. Both models drift left in mid-stack; from
+layer 20 the 4B’s late layers remove 94% of the drift (−3.3% →−0.2%) and the 9B’s remove 60%
+(−6.2% →−2.5%).
+for 4B/9B at the first recurrent layer): the tokens we prune are the tokens the model already writes
+weakly into its recurrent state. The decay gate is near-constant across tokens (coefficient of variation
+≈0.01), so only βt varies across tokens. Figures 3 and 4 overlay the score, the write magnitude, and
+the attention on randomly selected items.
+screenshot
+redundancy ri
+GDN write 
+t et
+attention, baseline
+attention, pruned
+Figure 3: Qwen3.5-9B, one ScreenSpot-v2 item. Panels: screenshot, redundancy score, gated
+DeltaNet’s write magnitude βt∥et∥, and attention from the answer position before and after pruning
+(black cells are the pruned tokens). More examples in Figure 4.
+Target-region survival does not separate hits from misses.
+Pruning keeps tokens inside the
+target’s bounding box at rate 0.73 versus 0.50 overall, at the same rate for correct and incorrect
+answers; local evidence loss at the target does not explain which clicks fail.
+Hypothesis.
+We hypothesize that the failing models compute the output x partly by counting the
+image tokens to the target’s left instead of reading the positions of the kept tokens. The hybrid
+architecture allows this: positions enter only the full-attention layers, through M-RoPE, while the
+gated-DeltaNet layers, most of the stack, process tokens in order without positions and can carry
+counts but not coordinates. On unpruned inputs the two computations agree, so training cannot
+distinguish them; pruning separates them, and only models that read positions keep their accuracy.
+The hypothesis predicts what we observe: a leftward shift that grows with the number of removed
+tokens left of the target, larger in the right half of the screen, with the vertical coordinate intact. The
+directed-pruning test (§4) supports it.
+Directed-pruning protocol.
+We remove 25% of each image’s tokens, chosen by redundancy score,
+strictly left of the target, strictly right of it, or anywhere at the same budget; the target box plus a
+one-token margin is never removed. Table 7 reports the results. We keep only items where both
+sides have enough candidate tokens, mostly targets away from the screen edges, so all conditions and
+the unpruned baseline run on the same items (ScreenSpot-v2 n=283, ScreenSpot-Pro n=738). On
+ScreenSpot-Pro, right-only removal also costs Holo-3.1-9B 15 points, but without a shift. Counting
+alone would predict a shift of −30.5% for left-only removal on ScreenSpot-v2, three times the
+observed −10.8%. These runs use our Hugging Face transformers implementation (Appendix C).
+9
+
+
+screenshot
+redundancy ri
+GDN write 
+t et
+attention, baseline
+attention, pruned
+(a) Qwen3.5-4B, web/007 (the Figure 3 item)
+(b) Qwen3.5-4B, desktop/020
+(c) Qwen3.5-9B, desktop/020
+(d) Qwen3.5-4B, web/008
+(e) Qwen3.5-9B, web/008
+(f) Qwen3.5-4B, web/017
+(g) Qwen3.5-9B, web/017
+Figure 4: Overlays for randomly selected ScreenSpot-v2 items, both models on identical inputs and
+pruning masks. Panels as in Figure 3: screenshot, redundancy score, gated-DeltaNet write magnitude,
+and answer-position attention before and after pruning (black cells are the pruned tokens).
+10
+
+
+Table 7: Directed pruning on Holo-3.1: accuracy (%) and horizontal click shift ∆x (% of screen
+width).
+unpruned
+left of target
+anywhere
+right of target
+Model
+Benchmark (n)
+acc.
+acc.
+∆x
+acc.
+∆x
+acc.
+∆x
+Holo-3.1-4B
+ScreenSpot-v2 (283)
+91.5
+79.5
+−0.4
+91.5
+−0.1
+92.6
+−0.2
+ScreenSpot-Pro (738)
+71.5
+58.8
++0.6
+72.4
++0.1
+68.8
+−0.2
+Holo-3.1-9B
+ScreenSpot-v2 (283)
+93.3
+33.2
+−10.8
+84.1
+−0.9
+92.6
++0.5
+ScreenSpot-Pro (738)
+73.2
+7.7
+−11.8
+42.8
+−1.7
+58.3
+−0.4
+Slope diagnostic.
+For each model, pruned and unpruned, we fit ˆx = a + b x by ordinary least
+squares over all items (fractional coordinates; ground truth is the bounding-box center) and report
+∆b = bpruned −bbase. Holo-3.1-9B shows large negative shifts (−0.12 on ScreenSpot-v2, −0.21 on
+ScreenSpot-Pro). The six other models stay within |∆b| ≤0.035; Jedi-3B, which loses 16.0 points
+on ScreenSpot-Pro through its input resolution, reaches −0.035 there, a sixth of the 9B’s shift, so the
+diagnostic separates the positional failure from resolution damage. It does not detect failures earlier
+than accuracy: in a power analysis (1000 subsamples per size), a paired McNemar test is at least
+as powerful at every pruning ratio (ρ=0.3, n=25: power 0.75 versus 0.22), and testing H0 : b=1
+rejects tolerant models at large n, whose ScreenSpot-v2 slopes are 0.87–0.97 even when pruned.
+Accuracy is therefore the quantity to test robustness with: on 100 ScreenSpot-v2 items, a McNemar
+test detects the failing model’s drop at p < 10−10, so about 100 labeled items suffice to check a
+model’s tolerance. ∆b only identifies the failure mode. On ScreenSpot-Pro (Figure 5), PéPITE lowers
+Holo-3.1-9B’s slope from 0.83 to 0.62, random pruning leaves it at 0.83, and compacted columns
+lower Holo-3.1-4B’s to 0.42.
+0
+0.5
+1
+true x
+0
+0.5
+1
+predicted x
+b = 0.83
+(a) 9B, unpruned
+0
+0.5
+1
+true x
+b = 0.62
+(b) 9B, PéPITE
+0
+0.5
+1
+true x
+b = 0.83
+(c) 9B, random
+0
+0.5
+1
+true x
+b = 0.42
+(d) 4B, compacted ids
+Figure 5: Predicted versus true horizontal click position on ScreenSpot-Pro, with least-squares slope
+b.
+B
+Additional results
+Base models.
+The base models are not competitive GUI grounders; we evaluate them for attribution
+(Table 8). Qwen3.5-9B, the base model of Holo-3.1-9B, degrades under pruning the same way, so the
+failure originates in pre-training rather than in the grounding fine-tune; the 0.8B–4B models of the
+same family tolerate pruning. Neither scale nor architecture predicts tolerance: the smaller models
+and Holo-3.1-4B share the 9B’s hybrid architecture, so tolerance has to be measured per model.
+The models vary in output-format compliance (parse rates 82–96% on ScreenSpot-v2, 66–94%
+on ScreenSpot-Pro; unparsable outputs count as misses), which contributes to the non-monotone
+ordering across scales.
+Renumbering details.
+1-D gives the whole sequence one running index on all three M-RoPE
+channels, as for text; compacted columns keeps the t and h of each kept token and renumbers w
+within each row so that the row’s tokens take consecutive columns, starting from the image’s leftmost
+kept column. On ScreenSpot-v2, under 1-D positions without pruning, Holo-3.1-4B’s clicks move in
+both directions (+5.5% of the width for left-half targets, −4.1% for right-half targets) and its vertical
+error grows (+2.2%), as expected once the layout is lost. Under compacted columns they move only
+11
+
+
+Table 8: Accuracy (%) of the Qwen3.5 base models, ρ=0.5.
+ScreenSpot-v2
+ScreenSpot-Pro
+Model
+unpruned
+PéPITE
+random
+unpruned
+PéPITE
+random
+Qwen3.5-0.8B
+72.3
+67.2
+45.3
+28.0
+24.8
+9.2
+Qwen3.5-2B
+60.0
+59.6
+46.9
+14.7
+16.1
+7.8
+Qwen3.5-4B
+69.5
+61.5
+48.2
+19.9
+17.8
+7.1
+Qwen3.5-9B
+80.9
+47.2
+30.4
+30.3
+8.3
+3.5
+left (−7.4% and −25.7%; slope 0.97 →0.62) with no vertical error (−0.3%). For Holo-3.1-9B,
+compaction lowers the slope from 0.84 (original positions) to 0.68. These runs use our Hugging Face
+transformers implementation (Appendix C).
+DivPrune.
+DivPrune [Alvar et al., 2025] keeps the most mutually different tokens: it starts from
+the token whose nearest neighbor is farthest and repeatedly adds the token farthest from those already
+kept. We re-implemented it from its reference code with the same budget and original positions. It
+scores below random selection in three of four comparisons (Table 3). Screenshots contain many
+near-identical tokens that all matter, such as lines of text and rows of icons; a diversity criterion
+keeps one representative per cluster and discards the rest, while a redundancy score removes flat
+background first. Table 3 comes from our Hugging Face transformers implementation (Appendix C),
+so it differs slightly from Table 1.
+Jedi-3B and input resolution.
+Jedi-3B resizes its inputs to roughly 1080p, which is consistent
+with its behavior across our baselines (Table 1). Downscaling costs it nothing (ScreenSpot-v2:
+88.8 →89.1; ScreenSpot-Pro: 36.3 →36.7), because its pipeline performs a similar resize anyway:
+on ScreenSpot-Pro its downscaled inputs keep 1.9× PéPITE’s tokens on average and equal the
+unpruned input for 60% of items (Appendix C). Cosine pruning costs it more than any model except
+Holo-3.1-9B (−6.4 on ScreenSpot-v2, −16.0 on ScreenSpot-Pro), and on ScreenSpot-Pro cosine and
+random selection score alike (20.3 vs. 21.8): the downscaled grid retains little redundancy, so the
+score separates tokens poorly. Its slope barely changes (∆b = −0.035 on ScreenSpot-Pro against
+−0.21 for Holo-3.1-9B; Appendix A), so the damage looks like lost detail with a slight pull toward
+the screen center rather than a leftward drift, although small mean errors cannot exclude errors that
+cancel.
+C
+Implementation details
+Hardware.
+All accuracy evaluations and serving benchmarks run on a single H100 GPU with
+tensor parallelism 1.
+vLLM integration.
+The released implementation adds image pruning to vLLM’s Qwen3-VL
+(including Qwen3.5), Qwen2.5-VL and GLM-4.1V model families, alongside its video-pruning
+machinery [Bagrov et al., 2025]. The score of Eq. 1 is computed once per image on the vision-
+encoder output; since ri = (ˆe⊤
+i
+P
+j ˆej −1)/(N −1) for unit-normalized ˆe, it needs no N × N
+similarity matrix. The multimodal processor emits one placeholder per kept token, so the pruned
+tokens never enter the language model. Each kept token’s grid coordinates are stored in two extra
+channels of its embedding and cached with it; at prefill, the model runner writes the M-RoPE positions
+from them, and the text after the image keeps its unpruned positions. The cache key of a pruned
+image includes the pruning settings, and a re-encoded image reuses its first selection, so cached
+embeddings and KV blocks stay consistent. Tests check the score against the pairwise definition, the
+positions against the unpruned computation, that ρ=0 reproduces unpruned outputs exactly, and that
+pruned prefill does not depend on chunk boundaries. Pruning runs in both of vLLM’s model runners;
+at ρ=0.5, its ScreenSpot-v2 accuracy (Holo-3.1-4B 92.5 on both, Holo-3.1-9B 57.7) matches our
+Hugging Face implementation (92.6 and 57.8).
+Evaluation protocol.
+Our copy of ScreenSpot-v2 has n=1271 of its 1272 items, and ScreenSpot-
+Pro n=1581. All evaluations use greedy decoding; the output budget is 512 tokens for the grounding
+models, except GLM-4.1V-9B (1024), which we prompt for a bounding box, following its native
+convention, and score by the box center; the base models run at 2048, since their long reasoning
+12
+
+
+outputs truncate at smaller budgets. Prompts follow each model’s grounding protocol: H Company’s
+evaluation prompts for the Holo-3.1 models, UI-TARS-1.5 and UI-Venus, OSWorld-G’s ScreenSpot
+script for Jedi-3B, the GUI-Owl authors’ grounding prompt, and GLM-V’s bounding-box prompt.
+Scoring parses each model’s native output convention (absolute-pixel or normalized coordinates)
+and maps predictions back to original image pixels where a model resizes its input (e.g. Jedi’s smart
+resize). A click inside the target bounding box counts as correct; unparsable outputs count as misses.
+Serving benchmark.
+Each run issues 256 grounding requests carrying k ∈{1, 2, 3} screenshots
+drawn from ScreenSpot-v2, each copy made unique by ±2 pixel noise, so no cache can reuse work
+across requests; prefix caching is off and the multimodal-processor cache never hits. Outputs are
+fixed at 128 tokens (ignore_eos) at temperature 0. Both conditions run on the same vLLM build (a
+0.30 development build) and model runner (V1), each server alone on one GPU with the model’s
+default image-processor settings. After each boot, one untimed pass warms the server and five timed
+passes run at concurrency 64; each condition is booted twice on the same requests, and Table 10 and
+Figure 1b report the mean of the ten timed passes. Single passes are noisy: over 15 timed passes and
+three boots of the unpruned Holo-3.1-4B at k=1 (vLLM 0.29), throughput varied with a coefficient
+of variation of 4.7% (7.37–8.77 requests/s), two passes differed by 5.0% in the median case, and 10%
+of pairs differed by more than 10.9%. In Table 10, the pass-to-pass standard deviation is at most 4%
+of the mean, and the two boots’ gains agree within 3 points for every model and k. On Model Runner
+V2, vLLM’s default, the unpruned servers are within 2% of V1 for both Holo-3.1 models and every
+k, so pinning V1 does not slow the baseline.
+Agent workload.
+A synthetic replay runs 64 trajectories concurrently, each a closed loop of 12
+steps. Step t carries the screenshots of steps t−2 to t; older screenshots are replaced by a text
+placeholder, and each past step keeps a short synthetic action as its assistant turn, so both conditions
+process identical text. Screenshots are unique ScreenSpot-v2 copies reused byte for byte while in
+the window, and outputs are 128 tokens. The server runs Model Runner V2 with prefix caching
+and the multimodal-processor cache on, as in production, with or without vLLM’s CPU embedding
+cache (ECCPUConnector, 8 GB), which stores encoder outputs (here the pruned embeddings with
+their positions) and reloads them when a screenshot recurs. Without it, only vLLM’s GPU encoder
+cache can reuse an embedding, and it holds about six unpruned screenshots. We time three passes
+of 768 steps after a warm-up pass, with two boots per condition that agree within 3.1% (Table 9).
+Without the embedding cache, PéPITE gains 19–33% and cuts the prompt from 7,776 to 4,086 tokens
+per step for Holo-3.1. With it, PéPITE gains 33–50%: once recurring screenshots skip the vision
+encoder, the prefill that PéPITE halves is a larger share of each step. For both Holo-3.1 models,
+the two together reach 1.9× the uncached throughput, more than the product of their separate gains
+(1.70–1.76×); since the cache never evicts an entry still in use, the additional gain does not come from
+cache capacity. The processor cache serves 63.6% of screenshot occurrences, every recurrence in the
+window; the prefix cache serves about 5% of prompt tokens, since the oldest screenshot changes at
+every step. Pruned embeddings served from the embedding cache on a second pass give the same
+ScreenSpot-v2 accuracy as freshly encoded ones (92.3 vs. 92.2 for Holo-3.1-4B), and per-item clicks
+differ less between the two passes than between two fresh servers.
+Table 9: Simulated agent workload, steps per second.
+no embedding cache
+embedding cache
+Model
+unpruned
+PéPITE
+gain
+unpruned
+PéPITE
+gain
+both
+Holo-3.1-4B
+3.63
+4.63
++27%
+5.00
+6.92
++38%
++91%
+Holo-3.1-9B
+2.63
+3.33
++27%
+3.53
+5.00
++42%
++90%
+UI-Venus-7B
+2.07
+2.68
++30%
+2.85
+4.17
++47%
++102%
+GUI-Owl-7B
+2.17
+2.89
++33%
+2.90
+4.37
++50%
++101%
+Jedi-3B
+3.85
+4.58
++19%
+5.90
+7.85
++33%
++104%
+UI-TARS-1.5-7B
+2.05
+2.68
++31%
+2.81
+4.16
++48%
++103%
+GLM-4.1V-9B
+1.57
+2.10
++33%
+2.20
+3.29
++49%
++109%
+Downscaling token budgets.
+We measured the image tokens the language model receives under
+each condition, from the servers’ prompt-token counts in the runs of Table 1. Downscaling by 1/
+√
+2
+matches PéPITE’s budget for the Holo-3.1 models, GUI-Owl-7B and UI-TARS-1.5-7B (ratio of
+13
+
+
+Table 10: Serving throughput (requests per second) with k screenshots per request.
+k=1
+k=2
+k=3
+Model
+unpruned
+PéPITE
+unpruned
+PéPITE
+unpruned
+PéPITE
+Holo-3.1-4B
+9.39
+11.53
+5.20
+6.65
+3.56
+4.58
+UI-Venus-7B
+5.22
+6.78
+2.68
+3.59
+1.78
+2.43
+GUI-Owl-7B
+5.51
+7.32
+2.83
+3.89
+1.87
+2.64
+Jedi-3B
+10.17
+12.11
+5.36
+6.41
+3.62
+4.40
+UI-TARS-1.5-7B
+5.21
+6.77
+2.67
+3.59
+1.77
+2.43
+GLM-4.1V-9B
+4.05
+5.26
+2.07
+2.78
+1.35
+1.87
+Holo-3.1-9B
+6.38
+8.09
+3.47
+4.55
+2.38
+3.16
+tokens 1.00–1.05 on both benchmarks). It keeps more tokens elsewhere: Jedi-3B’s processor caps
+screenshots near 1080p, so once a screenshot has twice the cap’s pixels the downscaled image hits
+the cap too (1.49× PéPITE’s tokens on ScreenSpot-v2, 1.89× on ScreenSpot-Pro); UI-Venus-7B’s
+client resize enlarges screenshots below 2 megapixels (1.37× and 1.38×); and GLM-4.1V-9B’s cap
+absorbs part of it on ScreenSpot-Pro (1.33×). These comparisons therefore favor downscaling.
+Hugging Face implementation.
+The directed-pruning, token-position (including the compacted-
+columns row of Table 5), DivPrune and probing experiments need pruning modes the vLLM in-
+tegration does not offer, so they run in Hugging Face transformers: the same cosine score on the
+vision-encoder output, the kept tokens’ M-RoPE positions taken from the full-sequence position
+computation and subset to the kept tokens, and greedy decoding that uses the sparse positions. On
+every condition of Table 1, it matches the vLLM integration within 0.7 points for both Holo-3.1
+models. Table 5’s Qwen3.5-9B row and the base-model results (Table 8, Appendix A) come from an
+earlier version of our implementation.
+D
+Limitations
+Our agent workload is simulated, and its embedding cache holds every screenshot still in use, so
+the capacity benefit of pruned entries (twice the images per byte at ρ=0.5) remains arithmetic. The
+directed-pruning, renumbering and DivPrune experiments cover only the two Holo-3.1 models, and
+the base-model and probing analyses (Appendix A) use a few hundred items and are observational.
+14

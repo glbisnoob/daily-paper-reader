@@ -1,0 +1,3367 @@
+HybridSpec-CUA: Accelerating Long-Horizon Computer-Use Agents
+with Hybrid Interfaces via Irreversibility-Aware Speculation
+Le Zhou1,* Xichong Zhang2,* Zirui Tang1 Linyun Liu3,† Zhiyu Li3 Xuanhe Zhou1,† Fan Wu1
+1SJTU
+2USTC
+3MemTensor
+Abstract
+Long-horizon computer-use tasks with hybrid interfaces com-
+bine GUI interaction with command-line execution, incur-
+ring substantial overhead from repeated model inference and
+tool use. Speculative execution can reduce this overhead,
+but calls may change the environment before review. Exist-
+ing designs speculate only on read-only calls, which inter-
+rupts hybrid workflows at nearly every step, or rely on snap-
+shots and rollback, which a shared live environment does not
+provide. We introduce HybridSpec-CUA, an irreversibility-
+aware speculation framework that places review boundaries
+by irreversibility rather than by state change. A weak model
+proposes tool calls, pre-execution checks withhold calls with
+explicit indicators of irreversible risk, and other calls, in-
+cluding some state-changing ones, remain eligible for spec-
+ulation. Periodic review assesses progress from observed
+outcomes, and final-response review checks whether the ev-
+idence supports termination; at each boundary the strong
+model jointly evaluates executed and pending calls, releases
+accepted candidates, and corrects deviations from the cur-
+rent state without assuming rollback. Compared with using
+the strong model throughout execution, HybridSpec-CUA
+reduces strong-model token usage by 87.8% on OSWorld 2.0
+and 84.7% on WeaveBench, with task scores 2.24 and 1.69
+points lower, and achieves a 1.27× speedup on OSWorld 2.0.
+The strong model’s role thus shifts from stepwise generation
+to reviewing a trajectory advanced by the weak model.
+1. Introduction
+Computer-use agents perform multi-step tasks across desk-
+top applications, web pages, and files in real software envi-
+ronments [44]. Recent work combines graphical interaction
+with command-line interfaces and structured tools [7, 21, 39].
+These hybrid workflows integrate visual interaction and pro-
+grammatic inspection and modification within a single task
+trajectory [23]. Because both interfaces affect the same task
+environment, subsequent decisions must incorporate actual
+execution feedback. Repeated model inference incurs sub-
+stantial overhead over long trajectories [1].
+*Equal contribution.
+†Corresponding authors.
+Shared CLI–GUI environment
+CLI
+GUI
+Observe
+Modify
+Delete
+Existing Agent Speculation
+Read-only speculation
+Accept
+Read
+Hold write
+Review
+Execute
+Recoverable effects
+Execute
+Verify
+Recover
+If rejected: discard or restore
+HybridSpec-CUA
+Selected state changes
+Execute
+Periodic review
+Continue
+Flagged risk
+Hold
+Review first
+Release
+On rejection: forward correction
+30
+35
+40
+45
+50
+55
+0
+25
+50
+75
+100
+Task score ↑
+Strong-model tokens (% of Strong-only) ↓
+Weak-only
+Strong-only
+AgentCollab*
+SpecAgent*
+HybridSpec-CUA
+87.8% fewer strong-model tokens
+Figure 1. Agent speculation in a shared CLI–GUI environment.
+Top: schematic interaction through both interfaces. Middle: rep-
+resentative designs restrict speculation to read-only calls or rely
+on recoverable effects. HybridSpec-CUA permits selected state
+changes under periodic review and holds flagged calls for prior
+review. Accepted pending calls execute before any required for-
+ward correction. Bottom: OSWorld 2.0 task scores (0–100) and
+strong-model tokens relative to Strong-only. Asterisks mark base-
+lines adapted to the shared runtime.
+To reduce this overhead, prior work lets lightweight mod-
+els advance tasks and invokes stronger models when progress
+stalls [12]. Speculative decoding separates proposal from
+verification, letting a lightweight model draft tokens for a
+stronger model to verify [4, 22]. Related approaches extend
+speculation to intermediate reasoning [31] and agent plan-
+ning [13, 16]. At the action level, executing predicted tool
+calls ahead of time overlaps execution with reasoning, and
+later verification decides whether to keep the results [48, 53].
+Reviewing calls before execution keeps the strong model on
+the critical path, whereas executing them first lets computer-
+use actions change the environment before verification.
+1
+arXiv:2612.00870v1  [cs.AI]  1 Dec 2026
+
+
+Existing agent speculation handles effects produced be-
+fore review in two ways, both of which limit its use in hybrid-
+interface tasks (Fig. 1, middle). Read-only speculation exe-
+cutes only side-effect-free calls in advance and pauses before
+the first state-changing call [36, 41]. Hybrid workflows fre-
+quently modify content, files, and application state, so this
+boundary triggers frequent reviews. Recoverable specula-
+tion instead executes calls in snapshots or sandboxes and
+discards or restores their effects upon rejection [19, 26, 49].
+This requires isolating or forking the environment, whereas
+computer-use agents act on a shared live environment.
+We instead place review boundaries according to irre-
+versibility rather than state change. Edits to a working copy
+may admit correction, whereas deleting the only source file
+can destroy information needed for recovery. Only calls with
+explicit risk indicators thus require review before execution,
+and other calls, including some state-changing operations,
+can proceed speculatively. Other errors, however, surface
+only through execution outcomes. Seemingly benign actions
+may have delayed consequences [8], incorrect state assess-
+ments can propagate into subsequent decisions [28], and the
+lightweight model may terminate prematurely.
+Based on these observations, we introduce HybridSpec-
+CUA, an irreversibility-aware speculation framework for
+long-horizon GUI–CLI tasks. Pre-execution checks withhold
+flagged calls for review, periodic review assesses progress
+from observed outcomes, and final-response review checks
+the evidence for termination. At each review, the strong
+model jointly assesses executed and pending calls, releases
+accepted candidates, and corrects deviations from the current
+state without assuming rollback. The strong model thus
+moves from stepwise generation to review and correction.
+We evaluate HybridSpec-CUA on OSWorld 2.0 [51] and
+WeaveBench. It uses 87.8% and 84.7% fewer strong-model
+tokens than Strong-only, with task scores 2.24 and 1.69
+points lower (Fig. 1, bottom). On OSWorld 2.0, it achieves
+the highest success rate at 23.40% and a 1.27× speedup. On
+both benchmarks, it surpasses the adapted AgentCollab and
+SpecAgent in success rate and task score (Tab. 1).
+Our main contributions are as follows:
+• We introduce irreversibility-aware speculation for hybrid-
+interface tasks, using identifiable risks of irreversibility
+to place review boundaries while keeping selected state-
+changing operations eligible for speculation.
+• We develop an execution protocol in which review jointly
+assesses executed state-changing calls and pending candi-
+dates, selectively releases the accepted ones, and corrects
+deviations forward from the current environment state
+without assuming that executed calls can be rolled back.
+• We evaluate task quality, execution time, and strong-model
+usage on two computer-use benchmarks, with ablations
+examining the effects of review triggers, review intervals,
+and different weak–strong model pairs.
+2. Related work
+2.1. Computer-use agents
+Computer-use agents combine graphical interaction with
+programmatic tools. Benchmarks cover web navigation [56],
+terminal operation [29], desktop tasks [44, 51], and struc-
+tured tool invocation [21]. Systems coordinate GUI and
+coding agents [35], expose unified visual and programmatic
+interfaces [39, 55], and learn interface selection [7, 15]. Hy-
+brid trajectory construction and iterative training further im-
+prove these capabilities [34, 50]. WeaveBench evaluates GUI
+and CLI/code coordination within long-horizon tasks [23].
+NOVA separates trusted planning from untrusted observa-
+tions to protect against prompt injection [11].
+Beyond task completion, recent studies examine infer-
+ence overhead and interaction efficiency [1, 2]. Methods
+reduce action-selection costs by reusing computation across
+steps [24, 32] or scoring candidates without autoregressive
+decoding [37]. Executable programs [52] and programmable
+terminal interfaces [27] reduce planning and interaction over-
+head. Step-level optimization invokes stronger models at
+semantic checkpoints or when progress stalls [42].
+2.2. Speculative acceleration
+Speculative methods separate proposal from verification
+across token generation, intermediate reasoning, and visual
+processing. Token-level methods verify drafts in parallel
+while preserving the target distribution [4, 22], with exten-
+sions to batched agent inference [40] and throughput-aware
+verification [38] for hybrid GDN–MoE architectures [33].
+Reasoning-level approaches exploit semantic flexibility in in-
+termediate steps [31] or delegate reflective steps to stronger
+models [46]. Multimodal extensions support video frame
+selection [14] and early stopping of visual tool chains [18].
+Beyond model inference, agent-level speculation accel-
+erates planning [13, 16] and anticipates subsequent tool
+calls [48]. Serving systems overlap tool execution with
+generation [3, 36], while proposal training [20, 45], action–
+observation prediction [5], and cross-task memory [25] sup-
+port candidate construction and reuse. IdleSpec uses waiting
+time for additional planning [9], whereas Skim exploits web-
+site structure to construct verified fast paths [43]. DualSpec
+uses confidence-based semantic verification to adapt specula-
+tion to search and page visits [53]. Complementary methods
+use query routing [10, 30], model cascades [6], stronger-
+model assistance at critical tokens [17], or progress-based
+switching between weak and strong models [12].
+For state-changing actions, speculation must account for
+environmental effects produced before verification. SpecA-
+gent restricts pre-review execution to read-only calls and
+semantically verifies trajectory prefixes [41]. Other meth-
+ods isolate speculative execution in snapshots or sandboxes
+before commitment [26, 49], while TClone supports GUI
+2
+
+
+draft
+Delete
+Figure 2. Overview of HybridSpec-CUA. The weak policy proposes CLI/GUI calls. The gateway triggers pre-execution, periodic, or
+final-response review by the strong policy. Accepted pending calls execute first. Rejected segments undergo forward correction through an
+eligible reviewer replacement or newly generated calls. Entirely read-only segments bypass periodic review. Call counts are schematic, and
+history snippets are nonconsecutive recorded excerpts.
+workspace branching and rollback [19]. TaskVM labels
+actions as reversible, compensatable, or irreversible to ex-
+pose the limits of recovery [47], while certified speculation
+uses feasibility checks and calibrated regret bounds in con-
+strained decision problems [54]. HybridSpec-CUA operates
+in a shared live environment, withholding calls flagged as
+potentially irreversible while permitting other calls, includ-
+ing state-changing operations, between review boundaries.
+Periodic semantic review assesses progress, with deviations
+corrected from the current state without assuming rollback.
+3. Method
+3.1. Overview
+HybridSpec-CUA coordinates CLI and GUI operations
+through irreversibility-aware speculation. A weak policy
+πw proposes candidate tool calls, while a strong policy πs
+reviews trajectories at selected boundaries and guides cor-
+rection from actual execution outcomes when needed. This
+process allows the weak policy to advance the task while
+the strong policy assesses candidate trajectories and corrects
+deviations. Figure 2 presents the overall framework and its
+review paths.
+HybridSpec-CUA controls speculative execution at the
+tool-call level. Each call a = (f, θ) specifies a tool f and
+its operation and inputs θ. CLI calls specify commands or
+scripts, whereas GUI calls specify interface operations and
+the required coordinates, text, or keys. A call may comprise
+multiple underlying operations but counts once within the
+speculative window. After the preceding batch returns its
+results, the interaction history is
+Ht = (u, (a1, o1), . . . , (at, ot)) ,
+(1)
+where u is the task input, oi is the observation returned by ai,
+and t counts completed tool calls rather than model requests.
+The history retains all executed calls and their observations,
+including those of calls that review later rejects.
+Given the current interaction history Ht, the weak policy
+generates pending calls:
+apend =
+
+apend
+1
+, . . . , apend
+npend
+
+∼πw( · | Ht).
+(2)
+3
+
+
+Algorithm 1 Irreversibility-aware speculation for hybrid-
+interface agents
+Require: Task u, policies πw, πs, threshold K
+Ensure: Final response to u
+y: model response; xrej: first rejected call or reply.
+1: H0 ←(u), t ←0, τ exec ←()
+2: while the task remains active do
+3:
+y ∼πw(· | Ht)
+▷Draft response
+4:
+Extract apend from y; use () if absent
+5:
+nexec ←|τ exec|, npend ←|apend|
+6:
+n ←nexec + npend
+7:
+if npend > 0 and no pending call is in Ahold then
+8:
+if n < K or the entire segment is in Aread then
+9:
+Execute apend; collect τ rel
+▷Speculate
+10:
+Ht+npend ←Ht ∥τ rel
+11:
+t ←t + npend, τ exec ←τ exec ∥τ rel
+12:
+If n ≥K, set τ exec ←() ▷Read-only acceptance
+13:
+continue
+14:
+end if
+15:
+end if
+16:
+τ rev ←τ exec ∥
+ (apend
+j
+, ⊥)
+npend
+j=1
+▷Pending calls
+17:
+if npend = 0 then
+18:
+Review y and τ rev with πs using Ht
+19:
+On full acceptance, return y
+▷Verify termination
+20:
+Read r and optional arep; set nacc ←0
+21:
+Record xrej and its execution status
+22:
+else
+23:
+(ℓ, r, arep) ∼πs(· | Ht, τ rev)
+▷Review
+24:
+nacc ←max{0, ℓ−nexec}
+▷Release count
+25:
+arel ←(apend
+1
+, . . . , apend
+nacc )
+26:
+If ℓ< n, record rejected call xrej and its status
+27:
+Discard the remaining unexecuted candidates
+28:
+Execute arel; collect τ rel
+▷Await results
+29:
+Ht+nacc ←Ht ∥τ rel
+30:
+t ←t + nacc
+31:
+if ℓ= n then
+32:
+τ exec ←(); continue
+33:
+end if
+34:
+end if
+35:
+if nacc = 0 and arep passes reuse checks then
+36:
+acorr ←(arep)
+▷No further generation
+37:
+else
+38:
+y ∼πs(· | Ht, xrej, r)
+▷Use the updated state
+39:
+If y contains no tool calls, return y
+40:
+Extract acorr from y
+41:
+end if
+42:
+Execute acorr; collect τ corr
+43:
+Ht+|acorr| ←Ht ∥τ corr
+44:
+t ←t + |acorr|, τ exec ←()
+45: end while
+Here, npend counts calls in the current response, and pend
+indicates that they have not executed. These calls are gener-
+ated jointly from Ht, with local indices specifying response
+order without requiring sequential execution. HybridSpec-
+CUA determines whether review is needed before release
+and updates the history once authorized calls return their ob-
+servations. Algorithm 1 summarizes the complete procedure,
+where y denotes a model response and xrej the first rejected
+call or final reply. We next describe review triggers, semantic
+review and selective release, and forward correction.
+3.2. Irreversibility-aware speculation
+HybridSpec-CUA combines irreversibility-aware and peri-
+odic review to address risks identifiable before execution
+and trajectory deviations revealed through interaction. The
+former intervenes before calls with explicit risk indicators
+execute, while the latter uses accumulated observations to
+assess task progress. In the current execution context, let
+Ahold contain calls requiring prior review. The remaining
+calls form the speculative execution set:
+Aspec = A \ Ahold,
+Aread ⊆Aspec,
+(3)
+where A is the tool-call space and Aread contains calls clas-
+sified as read-only. Speculative execution thus also permits
+state-changing calls that do not trigger interception rules,
+without guaranteeing their correctness for the task.
+The pre-execution check examines operation information
+exposed by CLI and GUI calls. For CLI calls, it inspects com-
+mands, arguments, and target paths for operations such as
+file deletion and overwriting protected inputs. For GUI calls,
+it checks operation sequences for deletion keys, select-all fol-
+lowed by erasure, and entry of destructive commands. Click
+coordinates alone do not establish the target control’s seman-
+tics and therefore cannot determine irreversibility. If any
+pending call belongs to Ahold, HybridSpec-CUA withholds
+the entire response for review together with the preceding
+unreviewed execution segment.
+Periodic review complements these checks by using re-
+turned observations to identify deviations that do not trigger
+interception. Let nexec count executed but unreviewed calls
+and npend count pending calls in the current response. The
+candidate segment has length:
+n = nexec + npend.
+(4)
+We use K as the call-count threshold for periodic review.
+When n ≥K and the segment contains a non-read-only
+call, the strong model reviews the segment before releasing
+the current response. Entirely read-only segments are auto-
+matically accepted upon reaching the threshold. The count
+includes the entire current response, so K triggers review
+without strictly bounding segment length.
+When the weak model returns a final response without
+tool calls, HybridSpec-CUA reviews it together with the pre-
+ceding unreviewed trajectory to assess whether the evidence
+supports termination. This check covers termination before
+the periodic threshold is reached. If the candidate is not fully
+accepted, forward correction follows.
+4
+
+
+3.3. Semantic review and selective release
+At each review boundary, the strong model jointly assesses
+the executed speculative segment and the pending calls, us-
+ing observed outcomes and proposed operations to evaluate
+task consistency. Let τ exec denote the executed trajectory
+awaiting review. The review sequence is
+τ rev = τ exec ∥
+
+(apend
+j
+, ⊥)
+npend
+j=1
+,
+(5)
+where ∥denotes concatenation and ⊥indicates an unexe-
+cuted call without an observation. The interaction history
+Ht provides the full task and execution context, while τ rev
+specifies the candidate segment under review.
+Semantic review assesses task correctness without requir-
+ing an exact match to calls independently generated by the
+strong model [41]. The strong policy identifies the longest
+acceptable prefix and provides corrective feedback for the
+first rejected call:
+(ℓ, r, arep) ∼πs( · | Ht, τ rev),
+(6)
+where ℓ∈{0, . . . , n} is the accepted prefix length, r is cor-
+rective feedback, and arep is an optional replacement call.
+When the available evidence supports a corrective opera-
+tion, the strong model proposes this replacement for the first
+rejected call within the same review response. The replace-
+ment remains subject to reuse checks. Neither feedback nor
+replacement is required for full acceptance.
+Selective release converts the review result into execution
+permission for the current response. Since the first nexec
+calls have already executed, the number of newly authorized
+calls is
+nacc = max{0, ℓ−nexec} .
+(7)
+HybridSpec-CUA releases the pending prefix arel
+=
+(apend
+1
+, . . . , apend
+nacc ) and discards the remaining unexecuted
+candidates. When ℓ= n, all pending calls are released.
+When ℓ< nexec, rejection occurs within the executed seg-
+ment, and no pending call is released. Executed calls and
+their observations remain in the history so that subsequent
+correction accounts for their actual effects.
+3.4. Forward correction
+When review does not fully accept the candidate segment or
+final reply, HybridSpec-CUA performs forward correction
+from the actual execution state without assuming that exe-
+cuted operations can be rolled back. Any accepted pending
+prefix executes first, yielding
+τ rel =
+
+(apend
+j
+, orel
+j )
+nacc
+j=1 ,
+(8)
+where orel
+j
+is the observation returned by a newly released
+call. The interaction history becomes
+Ht+nacc = Ht ∥τ rel.
+(9)
+When nacc = 0, the appended sequence is empty and the
+history remains Ht. Correction uses the recorded execution
+history and any newly returned observations.
+HybridSpec-CUA constructs the corrective call sequence
+by reusing a reviewer-proposed replacement or requesting
+fresh generation [41]. When nacc = 0 and the review pro-
+vides a replacement that passes reuse checks, it adopts this
+call directly:
+acorr = (arep).
+(10)
+Reusing the replacement avoids an additional strong-model
+generation request. Reuse requires an available tool and all
+mandatory arguments, excluding unchanged retries of the
+rejected call and repetitions of executed non-read-only calls.
+Otherwise, the strong policy generates corrective calls
+from the updated history, the first rejected call or final reply
+xrej, and review feedback:
+acorr ∼πs( · | Ht+nacc, xrej, r) .
+(11)
+Here, acorr may contain one or more tool calls. When an
+accepted pending prefix executes first, fresh generation uses
+its observations rather than the earlier replacement. The
+correction context distinguishes withheld candidates from
+rejected or subsequent calls that have already executed.
+Strong corrective calls execute without further speculative
+review. Observations are appended to the history, and the
+review buffer is cleared before the weak policy starts a new
+speculative segment. A fresh corrective response without
+tool calls ends execution with a final reply.
+4. Experiments
+4.1. Experimental setup
+Benchmarks.
+(1) OSWorld 2.0 [51] evaluates long-
+horizon computer use on 108 everyday and professional
+workflows, scoring each task with task-specific checkpoints.
+We evaluate the 94 tasks that can be executed in our envi-
+ronment. (2) WeaveBench [23] contains 114 tasks across
+eight real-world domains, each requiring GUI and CLI/code
+operations within a single trajectory. We evaluate a fixed
+subset of 56 tasks, with seven tasks from each domain.
+Baselines.
+We compare (1) Weak-only and (2) Strong-
+only, which use one model throughout, with two adapted
+frameworks.
+(3) AgentCollab* [12] invokes the strong
+model when progress self-evaluation indicates stalled ex-
+ecution. (4) SpecAgent* [41] uses strong-model prefix veri-
+fication while restricting pre-review execution to read-only
+calls. HybridSpec-CUA instead withholds calls identified as
+potentially irreversible and allows other state-changing calls
+before review; asterisks denote adaptations to the shared
+GUI–CLI runtime.
+5
+
+
+Table 1. Task quality and resource usage on OSWorld 2.0 and WeaveBench. SR and Score are success rate and mean task score; Gap is
+the recovered weak-to-strong score gap. Time is mean runtime per task, Lat. is time per tool call, and Eff. is mean score per minute. Model
+Calls gives weak/strong requests per task, and Rel. Tokens expresses strong-model tokens as a percentage of Strong-only. Aggregation
+follows Sec. 4.1. Asterisks mark adaptations; bold and underline mark the best and second-best arrowed values.
+Method
+Quality
+Efficiency
+Model Usage
+SR ↑
+Score ↑
+Gap ↑
+Time ↓
+Speedup ↑
+Tool Calls
+Lat.
+Eff. ↑
+Model Calls
+Rel. Tokens
+(%)
+(0–100)
+(%)
+(min/task)
+(×)
+(calls/task)
+(s/call)
+(score/min)
+(calls/task)
+(%)
+OSWorld 2.0
+Weak-only
+21.28
+45.52
+–
+40.0
+1.624
+115.2
+20.3
+1.14
+110.4 / 0.0
+0.0
+Strong-only
+21.28
+51.92
+–
+64.9
+1.000
+100.9
+37.9
+0.80
+0.0 / 96.2
+100.0
+AgentCollab* [12]
+13.83
+38.33
+-112.3
+41.2
+1.576
+87.5
+27.5
+0.93
+96.7 / 11.9
+8.8
+SpecAgent* [41]
+10.64
+35.22
+-161.0
+64.4
+1.008
+78.3
+49.4
+0.55
+78.0 / 75.9
+38.6
+HybridSpec-CUA
+23.40
+49.68
+65.1
+51.0
+1.274
+104.9
+27.5
+0.97
+101.8 / 25.5
+12.2
+WeaveBench
+Weak-only
+12.50
+49.97
+–
+64.3
+1.055
+110.0
+33.9
+0.78
+116.2 / 0.0
+0.0
+Strong-only
+23.21
+56.99
+–
+67.9
+1.000
+89.1
+45.8
+0.84
+0.0 / 90.7
+100.0
+AgentCollab* [12]
+16.07
+54.50
+64.5
+61.9
+1.097
+99.4
+36.1
+0.88
+126.3 / 8.2
+5.4
+SpecAgent* [41]
+10.71
+50.89
+13.1
+133.0
+0.510
+82.7
+96.4
+0.38
+87.6 / 83.3
+49.4
+HybridSpec-CUA
+17.86
+55.30
+75.9
+65.2
+1.041
+104.6
+37.4
+0.85
+110.8 / 27.0
+15.3
+Implementation details.
+All methods run on Pi, a mini-
+mal and extensible terminal agent harness, configured with
+GUI, shell, and file tools in a hybrid setup informed by
+WeaveBench’s runner. The default weak and strong mod-
+els are Qwen3.8-Flash and Qwen3.8-Max, which receive
+screenshots and textual tool outputs. WeaveBench outputs
+are graded with GPT-6.1-terra. Within each benchmark,
+methods share tools, initialization, and budgets, with at most
+150 turns and three hours per task. HybridSpec-CUA enables
+gate and final review with K = 5.
+Evaluation metrics.
+(1) Task quality: Success Rate (SR,
+%) uses OSWorld 2.0 Binary and WeaveBench PassRate at
+a threshold of 0.8; Task Score (0–100) averages Partial and
+Overall scores; Gap (Gap, %) is the fraction of the weak-to-
+strong score gap recovered. (2) Efficiency: Execution Time
+(min/task) excludes setup, warmup, and grading, Speedup
+(×) divides Strong-only time by method time, Tool Calls
+and Latency (Lat., s/call) count invocations and per-task
+runtime per call, and Eff. (score/min) divides mean score
+by mean runtime. Timing comparisons span separate cam-
+paigns. (3) Model usage: Model Calls counts weak/strong
+requests, including checks, reviews, and corrections, and Rel.
+Tokens expresses strong-model input-plus-output tokens as
+a percentage of Strong-only over the same tasks.
+Sections A, B, D and E detail task selection, baseline
+adaptations, execution protocols, and metric definitions for
+the shared task sets of both benchmarks.
+4.2. Main results
+Performance on OSWorld 2.0.
+HybridSpec-CUA im-
+proves task completion while reducing reliance on the strong
+model (Tab. 1). It recovers 65.1% of the weak-to-strong
+score gap using 12.2% of Strong-only tokens, with a 1.274×
+speedup. Success rate reaches 23.40%, above both single-
+model baselines at 21.28%, although mean score remains
+below Strong-only. The two metrics diverge because review
+returns tasks that the weak model would otherwise abandon,
+raising full completion above both baselines, whereas Strong-
+only retains higher checkpoint attainment on tasks that nei-
+ther method completes and therefore achieves a higher ag-
+gregate mean.
+Performance on WeaveBench.
+HybridSpec-CUA pro-
+vides the strongest task quality among the evaluated two-
+model methods, rather than the shortest runtime. It recovers
+75.9% of the score gap with 15.3% of Strong-only tokens.
+Both quality metrics exceed AgentCollab* at the expense
+of 3.3 additional minutes and SpecAgent*, with less than
+half its runtime. These comparisons favor HybridSpec-CUA
+when task quality takes priority, although its speedup stays
+at 1.041× because per-call time falls by 18.2% while tool
+calls rise by 17.4%.
+6
+
+
+Table 2. Periodic review thresholds with gate and final review enabled. G/P/F are mean per-task gate, periodic, and final review counts;
+Rej. is the share of completed reviews that reject; Fused is the share of rejections where the reviewer replacement is selected; Pos. is the
+positive-score fraction among tasks with rejections. Off disables periodic review at a five-call horizon on OSWorld 2.0 and a ten-call horizon
+on WeaveBench. Shading marks K = 5.
+Quality
+Efficiency
+Review behavior
+K
+SR ↑
+Score ↑
+Time ↓
+Speedup ↑
+Reviews
+Rej.
+Fused
+Pos.
+(%)
+(0–100)
+(min/task)
+(×)
+(G/P/F)
+(%)
+(%)
+(%)
+OSWorld 2.0
+3
+15.96
+42.35
+72.0
+0.902
+1.7/30.1/0.7
+39.2
+51.6
+68.2
+5
+23.40
+49.68
+51.0
+1.274
+1.6/19.0/0.6
+37.6
+49.9
+70.0
+7
+17.02
+43.32
+56.9
+1.141
+1.4/12.6/0.7
+39.3
+40.3
+68.2
+10
+18.09
+44.47
+45.4
+1.430
+1.3/9.4/0.8
+40.1
+44.4
+65.0
+Off
+21.28
+48.41
+54.4
+1.193
+1.8/0.0/0.8
+25.7
+47.6
+76.0
+WeaveBench
+3
+10.71
+50.39
+81.6
+0.831
+2.0/31.4/0.7
+37.9
+56.7
+80.4
+5
+17.86
+55.30
+65.2
+1.041
+1.8/19.6/0.7
+41.6
+51.6
+85.5
+7
+14.29
+50.06
+39.3
+1.726
+2.2/14.3/0.6
+43.2
+48.9
+80.8
+10
+14.29
+45.06
+68.6
+0.989
+1.3/10.0/0.6
+37.7
+54.4
+67.9
+Off
+14.29
+51.91
+35.7
+1.900
+1.5/0.0/0.5
+34.5
+39.5
+88.2
+Comparison with adapted frameworks.
+Strong-model
+invocation frequency alone does not explain the quality dif-
+ferences between frameworks. SpecAgent* makes nearly
+one strong-model request per weak-model request, because
+its read-only boundary triggers review at almost every step,
+and it scores below HybridSpec-CUA on both benchmarks
+while taking the longest on WeaveBench.
+Conversely,
+AgentCollab* uses fewer strong-model requests and runs
+faster, yet scores below Weak-only on OSWorld 2.0, where
+its self-evaluation often ends a task before the accumulated
+evidence supports termination. These two failure modes
+correspond to the read-only and recoverability limits of exist-
+ing speculation, and neither is resolved by adjusting strong-
+model call frequency.
+Model usage and efficiency.
+Strong-model token savings
+arise from both fewer requests and lower average token
+usage per request: on OSWorld 2.0, requests fall to 26.5% of
+Strong-only usage, whereas tokens fall to 12.2%. Reviews
+account for most strong-model requests, and about half of
+rejections at K = 5 reuse the reviewer replacement instead
+of generating anew. On WeaveBench, fewer strong-model
+requests do not shorten trajectories proportionally, so end-to-
+end gains depend on call cost and trajectory length together.
+4.3. Ablations
+Review triggers.
+The three triggers cover distinct execu-
+tion boundaries, and removing any one reduces both quality
+metrics (Tab. 3). Removing final review produces the largest
+drops, from 49.68 to 41.12 in score and from 23.40% to
+14.89% in success rate, although it averages only 0.6 checks
+per task: a rejected final reply costs few requests yet often
+prevents the weak model from ending a task whose evidence
+remains incomplete, as in AgentCollab*. Removing the gate
+lowers success rate more than mean score, whereas remov-
+ing periodic review does the reverse: interception saves tasks
+otherwise lost to an irreversible call, while observation-based
+review mainly recovers partial progress.
+Review threshold.
+The threshold sets how much evidence
+accumulates before periodic review (Tab. 2). With gate and
+final review retained, K = 5 yields the highest score and
+success rate on both benchmarks. Reducing K to three more
+than doubles periodic reviews yet lowers both quality met-
+rics, because frequent interruption breaks up speculation
+and spends strong-model turns on correction. Larger thresh-
+olds leave fewer opportunities to detect deviation, and their
+runtime effect is not monotonic. Disabling it at the same
+horizon reduces OSWorld 2.0 score from 49.68 to 48.41 and
+increases runtime from 51.0 to 54.4 minutes, so gate and fi-
+nal checks alone do not recover full quality or efficiency. On
+WeaveBench, the disabled variant runs faster but uses a ten-
+call horizon, which prevents attributing the difference solely
+to periodic review. Positive-score fractions in Tab. 2 count
+tasks with a rejection ending above zero, so they measure
+partial recovery rather than full completion.
+7
+
+
+Figure 3. Periodic review and forward correction on OSWorld 2.0. Review rejects a pending repeated click and supplies a correction that
+opens the email. Numbers denote tool calls, and CLI excerpts precede this window. Candidate 5 is summarized from reviewer feedback.
+Table 3. Review-trigger ablations on OSWorld 2.0. Each variant
+disables one trigger at a fixed five-call horizon. Periodic gives K;
+Gate and Final denote irreversibility-triggered and final-response
+review.
+Review Triggers
+Quality
+Variant
+Periodic Gate Final
+SR ↑
+Score ↑
+(%)
+(0–100)
+HybridSpec-CUA
+5
+✓
+✓
+23.40
+49.68
+w/o periodic
+Off
+✓
+✓
+21.28
+48.41
+w/o gate
+5
+×
+✓
+19.15
+48.69
+w/o final
+5
+✓
+×
+14.89
+41.12
+Table 4. Weak–strong model pairs on OSWorld 2.0. HybridSpec-
+CUA uses K = 5. Gap and Speedup are computed against each
+pair’s own single-model baselines.
+Quality
+Efficiency
+Method
+SR ↑
+Score ↑Gap ↑
+Time ↓
+Speedup ↑
+(%)
+(0–100)
+(%)
+(min/task)
+(×)
+Qwen3.8-Flash / Qwen3.8-Max
+Weak-only
+21.28
+45.52
+–
+40.0
+1.624
+Strong-only
+21.28
+51.92
+–
+64.9
+1.000
+HybridSpec-CUA 23.40
+49.68
+65.1
+51.0
+1.274
+GLM-5.3-Flash / Kimi-K3.1-Pro
+Weak-only
+17.20
+36.47
+–
+69.8
+1.066
+Strong-only
+18.28
+44.40
+–
+74.4
+1.000
+HybridSpec-CUA 17.20
+45.91
+119.0
+72.8
+1.022
+Model pairs.
+The score benefit extends to GLM-5.3-
+Flash/Kimi-K3.1-Pro, with a different balance between
+checkpoint attainment and full completion (Tab. 4).
+HybridSpec-CUA achieves a score of 45.91 versus 44.40 for
+Strong-only, giving 119.0% gap recovery. Success remains
+at the Weak-only level of 17.20% and speedup at 1.022×,
+so the mean-score benefit carries over to a less capable pair
+without improving full completion or speed.
+5. Case study
+Figure 3 shows periodic review and forward correction in
+an OSWorld 2.0 task linking a local vaccination record to
+university email requirements. Earlier CLI calls extract text
+and render the record, after which the weak model issues
+three GUI calls that leave the inbox unchanged. At K = 5,
+the strong model accepts the four executed calls, rejects a
+fifth pending call as a repeated attempt to open the email,
+and its corrective click on the subject text reveals the re-
+quirements attachment. Because the rejected call had not yet
+executed, the reviewer replacement was adopted directly, so
+the correction required no additional strong-model genera-
+tion. The trajectory illustrates how review redirects stalled
+GUI navigation by drawing on evidence that only the shared
+CLI–GUI environment provides.
+6. Conclusion
+We present HybridSpec-CUA, an irreversibility-aware frame-
+work for speculative execution across GUI and CLI inter-
+faces. Instead of speculating only on calls that leave the
+environment unchanged, or assuming executed effects can
+be undone, it reviews calls whose effects would be unrecov-
+erable. On OSWorld 2.0 and WeaveBench, it recovers much
+of the weak-to-strong score gap with far less strong-model
+token usage than Strong-only. Final-response review con-
+tributes most despite fewer than one check per task, so pre-
+mature termination dominates weak-model failures. Since
+checks cannot establish reversibility everywhere, broader
+risk coverage and adaptive review remain open problems.
+8
+
+
+LLM Usage Statement
+We used OpenAI Codex, Claude Code, and Hermes Agent
+to assist with manuscript drafting and language editing,
+literature organization, figure preparation, and scripts for
+aggregating experiment logs. All research ideas, method de-
+sign, experiments, and scientific claims are the authors’ own;
+AI-assisted text and code were reviewed and verified by the
+authors. No AI tools were used for synthetic data generation,
+dataset creation, or annotation. The GUI screenshots in the
+figures are recorded environment observations, not generated
+images. We take full responsibility for all submitted content.
+References
+[1] Reyna Abhyankar, Qi Qi, and Yiying Zhang. Osworld-human:
+Benchmarking the efficiency of computer-use agents. Pro-
+ceedings of Machine Learning and Systems, 8:482–494, 2026.
+1, 2
+[2] Bizhe Bai, Jiakang Yuan, Hongming Wu, Xinyue Wang, Jie
+Ren, Siyao Chen, Yuchen Ya, Fan Bai, Pai Peng, Huafeng Qin,
+et al. Efficient gui agents: A systems survey of observation,
+memory, action, and runtime optimization. arXiv preprint
+arXiv:2609.02309, 2026. 2
+[3] Huajun Bai, Weiwei Lv, Huichuan Zheng, Youyou Lu, and
+Jiwu Shu. Spork: Self-speculative forking to accelerate agen-
+tic llm inference. arXiv preprint arXiv:2607.03333, 2026.
+2
+[4] Charlie Chen, Sebastian Borgeaud, Geoffrey Irving, Jean-
+Baptiste Lespiau, Laurent Sifre, and John Jumper. Accelerat-
+ing large language model decoding with speculative sampling.
+arXiv preprint arXiv:2302.01318, 2023. 1, 2
+[5] Hao Mark Chen, Jinnan Guo, Wayne Luk, and Hongxiang
+Fan. Aospec: Action and observation co-speculation for low-
+latency agent serving. arXiv preprint arXiv:2608.00881, 2026.
+2
+[6] Lingjiao Chen, Matei Zaharia, and James Zou. Frugalgpt:
+How to use large language models while reducing cost and
+improving performance. arXiv preprint arXiv:2305.05176,
+2023. 2
+[7] Tongbo Chen, Junbo Niu, Zhengxi Lu, Niu Lian, Fei Tang,
+Yuchen Yan, Yike Hong, Yong Du, Yizhou Liu, Bofan Chen,
+et al. Hybridcua: Learning to orchestrate gui and cli for
+computer-use agents. arXiv preprint arXiv:2609.38008, 2026.
+1, 2
+[8] Yurun Chen, Zeyi Liao, Ping Yin, Taotao Xie, Keting Yin,
+and Shengyu Zhang. Safepred: A predictive guardrail for
+computer-using agents via world models. arXiv preprint
+arXiv:2602.01725, 2026. 2
+[9] Daewon Choi, Kyunghyun Park, Woomin Song, Saket Dingli-
+wal, Sai Muralidhar Jayanthi, Jinwoo Shin, and Aram Gal-
+styan. Idlespec: Exploiting idle time via speculative planning
+for llm agents. arXiv preprint arXiv:2605.22154, 2026. 2
+[10] Dujian Ding, Ankur Mallick, Chi Wang, Robert Sim, Sub-
+habrata Mukherjee, Victor R¨uhle, Laks Lakshmanan, and
+Ahmed H Awadallah. Hybrid llm: Cost-efficient and quality-
+aware query routing. In International Conference on Learning
+Representations, pages 41348–41366, 2024. 2
+[11] Hanna Foerster, Tom Blanchard, Kristina Nikoli´c, Ilia Shu-
+mailov, Cheng Zhang, Robert Mullins, Nicolas Papernot, Flo-
+rian Tram`er, and Yiren Zhao. Camels can use computers too:
+System-level security for computer use agents. arXiv preprint
+arXiv:2601.09923, 2026. 2
+[12] Wenbo Gao, Renxi Liu, Xian Wang, Guo Fang, Shuai Yang,
+Chen xi, Hui-Ling Zhen, Hanting Chen, Weizhe Lin, Xi-
+aosong Li, and Yaoyuan Wang.
+AgentCollab:
+A self-
+evaluation-driven collaboration paradigm for efficient LLM
+agents. In Proceedings of the 2026 Conference on Empiri-
+cal Methods in Natural Language Processing, pages 54555–
+54570, Budapest, Hungary, 2026. Association for Computa-
+tional Linguistics. 1, 2, 5, 6
+[13] Yilin Guan, Qingfeng Lan, Fei Sun, Dujian Ding, Devang
+Acharya, Chi Wang, William Wang, and Wenyue Hua. Dy-
+namic speculative agent planning. In International Confer-
+ence on Learning Representations, pages 7695–7717, 2026.
+1, 2
+[14] Pengfei Hu, Meng Cao, Yingyao Wang, Yi Wang, Jiahua
+Dong, Jun Song, Yu Cheng, Bo Zheng, and Xiaodan Liang.
+Thinking with drafts: Speculative temporal reasoning for
+efficient long video understanding. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 36255–36266, 2026. 2
+[15] Xuhao Hu, Xi Zhang, Haiyang Xu, Kyle Qiao, Jingyi Yang,
+Xuanjing Huang, Jing Shao, Ming Yan, and Jieping Ye. Tool-
+cua: Towards optimal gui-tool path orchestration for computer
+use agents. arXiv preprint arXiv:2605.12481, 2026. 2
+[16] Wenyue Hua, Mengting Wan, Jagannath Vadrevu, Ryan
+Nadel, Yongfeng Zhang, and Chi Wang. Interactive spec-
+ulative planning: Enhance agent efficiency through co-design
+of system and user interface. In International Conference on
+Learning Representations, pages 14256–14283, 2025. 1, 2
+[17] Chengsong Huang, Tong Zheng, Langlin Huang, Jinyuan Li,
+Haolin Liu, and Jiaxin Huang. RelayLLM: Efficient reason-
+ing via collaborative decoding. In Findings of the Association
+for Computational Linguistics: EMNLP 2026, pages 10993–
+11012, Budapest, Hungary, 2026. Association for Computa-
+tional Linguistics. 2
+[18] Haoyu Huang, Jinfa Huang, Zhongwei Wan, Xiawu Zheng,
+Rongrong Ji, and Jiebo Luo. Speceyes: Accelerating agen-
+tic multimodal llms via speculative perception and planning.
+arXiv preprint arXiv:2603.23483, 2026. 2
+[19] Yutong Huang, Vikranth Srivatsa, Alex Asch, Hansin Tushar
+Patwa, and Yiying Zhang. Tclone: Low-latency forking of
+live gui environments for computer-use agents. arXiv preprint
+arXiv:2605.17320, 2026. 2, 3
+[20] Jiabao Ji, Yujian Liu, Li An, Rohit Jain, Gungor Polatkan,
+Siyu Zhu, and Shiyu Chang. Speculate while you reason:
+Teaching agents to predict their next tool call via joint agent–
+speculator rl. In Findings of the Association for Computa-
+tional Linguistics: EMNLP 2026, pages 9627–9642, 2026.
+2
+[21] Hongrui Jia, Jitong Liao, Xi Zhang, Haiyang Xu, Tianbao
+Xie, Chaoya Jiang, Ming Yan, Si Liu, Wei Ye, and Fei
+Huang. Osworld-mcp: Benchmarking mcp tool invocation in
+computer-use agents. In International Conference on Learn-
+ing Representations, pages 63734–63768, 2026. 1, 2
+9
+
+
+[22] Yaniv Leviathan, Matan Kalman, and Yossi Matias. Fast
+inference from transformers via speculative decoding. In
+International conference on machine learning, pages 19274–
+19286. PMLR, 2023. 1, 2
+[23] Wanli Li, Bowen Zhou, Yunyao Yu, Zhou Xu, Yifan Yang,
+Dongsheng Li, and Caihua Shan. WeaveBench: A long-
+horizon, real-world benchmark for computer-use agents with
+hybrid interfaces. In Proceedings of the 2026 Conference on
+Empirical Methods in Natural Language Processing, pages
+15152–15170, Budapest, Hungary, 2026. Association for
+Computational Linguistics. 1, 2, 5
+[24] Ye Li, Haoran Ding, Huanan Liu, Yuan Meng, Yutian
+Shen, Yuansong Wang, Kangye Ji, Hanyun Cui, Hongbo
+Duan, Chen Tang, et al. Guiflow: Temporal redundancy-
+aware incremental inference for gui agents. arXiv preprint
+arXiv:2610.34959, 2026. 2
+[25] Yu Li, Qinyuan Ye, Prafulla Kumar Choubey, Jiaxin Zhang,
+and Chien-Sheng Wu. Speculate with memory: Lossless
+acceleration for llm agents. arXiv preprint arXiv:2607.12236,
+2026. 2
+[26] Zeyu Liu, Souvik Kundu, and Peter A Beerel. Speculative
+macro commit for faster tool-using agents. arXiv preprint
+arXiv:2609.03236, 2026. 2
+[27] Yadong Lu, Theodore Lee, Yifei Li, Lawrence Keunho Jang,
+Tianci Xue, Yu Su, Huan Sun, and Ahmed Hassan Awadallah.
+Cuawright: A minimal unified interface for digital agents.
+arXiv preprint arXiv:2610.04116, 2026. 2
+[28] Ziyu Ma, Hailang Huang, Shun Zou, Yong Wang, Shi-
+dong Yang, Yiming Hu, Fei Wei, and XiangXiang Chu.
+Longhorizon-harness: Advancing long-horizon agents for
+real-world tasks. arXiv preprint arXiv:2608.01964, 2026. 2
+[29] Mike Merrill, Alexander Shaw, Nicholas Carlini, Boxuan Li,
+Harsh Raj, Ivan Bercovich, Lin Shi, Jeong Shin, Thomas Wal-
+she, E Kelly Buchanan, et al. Terminal-bench: Benchmarking
+agents on hard, realistic tasks in command line interfaces. In
+International Conference on Learning Representations, pages
+40903–40986, 2026. 2
+[30] Isaac Ong, Amjad Almahairi, Vincent Wu, Wei-Lin Chiang,
+Tianhao Wu, Joseph E Gonzalez, Mohammed Kadous, and
+Ion Stoica. Routellm: Learning to route llms from preference
+data. In International Conference on Learning Representa-
+tions, pages 34433–34448, 2025. 2
+[31] Rui Pan, Yinwei Dai, Zhihao Zhang, Gabriele Oliaro, Zhi-
+hao Jia, and Ravi Netravali. Specreason: Fast and accurate
+inference-time compute via speculative reasoning. Advances
+in Neural Information Processing Systems, 38:12730–12749,
+2026. 1, 2
+[32] Taehwan Park, Changmin Lee, Hayeon Lee, and Taesik Gong.
+Pastforward: Faster on-device gui agents via computational
+experience reuse. arXiv preprint arXiv:2609.32166, 2026. 2
+[33] Zihan Qiu, Zekun Wang, Xiao Li, Yanpeng Li, Yang Xu,
+Yixuan Wang, Huaqing Zhang, Rui Men, Bochao Mao, Chen-
+gruidong Zhang, et al. On the design of qwen3. 8-next archi-
+tecture: Evaluation, efficiency, and training stability. arXiv
+preprint arXiv:2608.30320, 2026. 2
+[34] Haoting Shi, Wenhao Wang, Weicheng Fang, Yaozhong
+Liang, Tian Jin, Pengxiang Zhao, Guangyi Liu, Siheng Chen,
+and Yanfeng Wang. Cua-universe: A scalable and dynamic
+environment for hybrid gui+ cli agents.
+arXiv preprint
+arXiv:2609.05374, 2026. 2
+[35] Linxin Song, Yutong Dai, Viraj Prabhu, Jieyu Zhang, Taiwei
+Shi, Li Li, Junnan Li, Zeyuan Chen, Jieyu Zhao, Ran Xu,
+et al. Coact-1: Computer-using multi-agent system with
+coding actions. In International Conference on Learning
+Representations, pages 127091–127107, 2026. 2
+[36] Yifan Sui, Han Zhao, Rui Ma, Zhiyuan He, Hao Wang,
+Jianxun Li, Kaiqiang Xu, Kai Chen, and Yuqing Yang. Par-
+allelizing tool execution and llm generation for low-latency
+agent serving. arXiv preprint arXiv:2603.18897, 2026. 2
+[37] Bingchao Wang, Yongcheng Jing, Shunyu Liu, Chengyu
+Wang, Jun Huang, Jie Yang, Wei Liu, and Dacheng Tao. Gui-
+jepa: Candidate-conditioned jepa latents as a fast action policy
+for mobile gui agents. arXiv preprint arXiv:2610.36877, 2026.
+2
+[38] Haiyu Wang, Sai Qian Zhang, Zechun Liu, and Steven Li. Hy-
+bridspec: Throughput-aware speculative decoding for hybrid
+gdn-moe models. arXiv preprint arXiv:2611.04055, 2026. 2
+[39] Haoqing Wang, Xiaoyi Zhang, Sicheng Fan, Zhexin Zhang,
+Xinjie Zhang, Jiahao Li, Bin Li, and Yan Lu. Hybrid computer
+use: A unified programmatic, semantic, and visual interface
+for general agents. arXiv preprint arXiv:2610.41432, 2026.
+1, 2
+[40] Xin Wang, Ziming Miao, Yi Zhu, Hui Shen, Zhongwei Wan,
+Fan Yang, and Mi Zhang. Agentspec: Speculative decoding
+for batch inference of llm agents. In Proceedings of the
+2026 Conference on Empirical Methods in Natural Language
+Processing, pages 13384–13395, 2026. 2
+[41] Zilin Wang, Yinhong Liu, Chao Chen, Qun Liu, and Zhijiang
+Guo. Trajectory-level speculation with semantic verification
+for tool-using agents. arXiv preprint arXiv:2610.21463, 2026.
+2, 5, 6
+[42] Jinbiao Wei, Kangqi Ni, Yilun Zhao, Guo Gan, and Arman
+Cohan. Step-level optimization for efficient computer-use
+agents. arXiv preprint arXiv:2604.27151, 2026. 2
+[43] Mike Wong, Kevin Hsieh, Suman Nath, and Ravi Netravali.
+Skim: Speculative execution for fast and efficient web agents.
+arXiv preprint arXiv:2605.16565, 2026. 2
+[44] Tianbao Xie, Danyang Zhang, Jixuan Chen, Xiaochuan Li,
+Siheng Zhao, Ruisheng Cao, Toh J Hua, Zhoujun Cheng,
+Dongchan Shin, Fangyu Lei, et al. Osworld: Benchmarking
+multimodal agents for open-ended tasks in real computer
+environments. Advances in Neural Information Processing
+Systems, 37:52040–52094, 2024. 1, 2
+[45] Zhen Xu, Qizheng Zhang, Gerry Wan, Shang Zhu, and Ce
+Zhang. Leap: Learning efficient action proposals for llm
+agents. arXiv preprint arXiv:2610.02670, 2026. 2
+[46] Wang Yang, Xiang Yue, Vipin Chaudhary, and Xiaotian
+Han. Speculative thinking: Enhancing small-model reasoning
+with large model guidance at inference time. arXiv preprint
+arXiv:2504.12329, 2025. 2
+[47] Wenkui Yang, Yiming Hao, Kai Zhou, Chengyu Pu, Yuzhe
+Zhang, Jie Cao, Jin Huang, Shuai Ma, and Feng Tian. Task-
+state governance: A virtual machine for verifiable and recov-
+erable gui agent execution. arXiv preprint arXiv:2610.20100,
+2026. 3
+10
+
+
+[48] Naimeng Ye, Arnav Ahuja, Georgios Liargkovas, Yunan Lu,
+Kostis Kaffes, and Tianyi Peng. Speculative actions: A loss-
+less framework for faster ai agents. In The Fourteenth Inter-
+national Conference on Learning Representations, 2026. 1,
+2
+[49] Jiangnan Yu, Ceyu Xu, Mengming Li, Shiyu Huang, Yi-
+ran Xia, Jian Weng, Hui Xue, Haohui Mai, and Yuan Xie.
+Tomasullm: Out-of-order speculative execution for llm agents.
+arXiv preprint arXiv:2609.38201, 2026. 2
+[50] Xinlei Yu, Gen Li, Ji Zhao, Zhangquan Chen, Congcong
+Wang, Shuai Dong, Zelin Peng, Yuqi Xu, Hongrui Wu, Kai-
+wen Tuo, et al. Cua-master: Scaling computer-use agents
+through open-world recursive improvements. arXiv preprint
+arXiv:2611.03126, 2026. 2
+[51] Mengqi Yuan, Zilong Zhou, Xinzhuang Xiong, Weiming
+Wu, Jiayang Sun, Jiamin Song, Kaiqian Cui, Bowen Wang,
+Haoyuan Wu, Yitong Li, et al. Osworld2. 0: Benchmarking
+computer use agents on long-horizon real-world tasks. arXiv
+preprint arXiv:2606.29537, 2026. 2, 5
+[52] Hongbin Zhong, Fazle Faisal, Luis Franc¸a, Tanakorn Leesata-
+pornwongsa, Adriana Szekeres, Kexin Rong, and Suman Nath.
+Actionengine: From reactive to programmatic gui agents via
+state machine memory. arXiv preprint arXiv:2602.20502,
+2026. 2
+[53] Shuzhang Zhong, Baotong Lu, Qi Chen, Chuanjie Liu, Fan
+Yang, and Meng Li. Dualspec: Accelerating deep research
+agents via dual-process action speculation. arXiv preprint
+arXiv:2603.07416, 2026. 1, 2
+[54] Chenyu Zhou, Qiliang Jiang, Shuning Wu, and Xu Zhou.
+Certified speculative execution for untrusted ai agents. arXiv
+preprint arXiv:2606.31023, 2026. 3
+[55] Hanzhang Zhou, Long Li, Quyu Kong, Lei Wang, Panrong
+Tong, Long Chen, Tianyu Xia, Gongjie Zhang, Xu Zhang,
+Chen Liu, et al. Opengcua: Toward a fully open stack for
+generalist computer use. arXiv preprint arXiv:2610.22200,
+2026. 2
+[56] Shuyan Zhou, Frank F Xu, Hao Zhu, Xuhui Zhou, Robert Lo,
+Abishek Sridhar, Xianyi Cheng, Tianyue Ou, Yonatan Bisk,
+Daniel Fried, et al. Webarena: A realistic web environment
+for building autonomous agents. In International Conference
+on Learning Representations, pages 15585–15606, 2024. 2
+11
+
+
+Appendix
+This appendix documents the setup behind the results of the
+paper and extends its analysis. Sections A and B specify
+the evaluated tasks and the shared execution settings, Sec. C
+lists the rules of the irreversibility gate with examples from
+our runs, and Sec. D describes how the two baselines are
+adapted to the shared runtime. Section E defines all reported
+metrics, Sec. F breaks down the OSWorld 2.0 results by
+challenge phenomenon and review trigger, Sec. G presents
+gate reviews and complete trajectories of all five methods on
+two OSWorld 2.0 tasks, and Sec. H reproduces the prompts
+of HybridSpec-CUA and of AgentCollab*.
+A. Benchmarks and task selection
+OSWorld 2.0.
+We evaluate 94 of the 108 tasks in OSWorld
+2.0. The remaining 14 tasks, namely 007, 023, 024, 026,
+034, 041, 048, 057, 069, 072, 073, 082, 095, and 098, are
+excluded because they could not be executed reliably in
+our environment, for example because of system-clock or
+certificate dependencies or interactive multi-stage setups. All
+five methods in Tab. 1 of the main text are evaluated on these
+94 tasks, with one complete run per task.
+WeaveBench.
+We evaluate a fixed subset of 56 tasks, seven
+from each of the eight domains, listed in Tab. S1. All five
+methods in Tab. 1 of the main text are evaluated on this
+subset, with one complete run per task.
+B. Implementation details
+Runtime and tools.
+All methods run on the Pi agent har-
+ness with six tools, namely a shell tool, file read, edit, and
+write tools, a process tool that polls and controls background
+commands, and the GUI tool of the WeaveBench hybrid
+runner, which executes a batch of mouse and keyboard ac-
+tions and returns a screenshot. Each task starts from a fresh
+virtual machine prepared by the benchmark’s own setup. All
+model requests pass through one gateway, which applies the
+same request construction, image handling, and request-size
+limit to every method. A request above the provider’s size
+limit is rejected as the provider would reject it, so the agent
+compacts its context in the same way under every method.
+Models and decoding.
+The weak and strong models are
+Qwen3.8-Flash and Qwen3.8-Max, accessed through an
+OpenAI-compatible API. Agent turns of both models use
+medium thinking, and every request carries the fixed seed
+20261102. In HybridSpec-CUA, review requests disable
+thinking and are limited to 4,096 output tokens and 240 sec-
+onds. Correction requests use high thinking with a limit of
+360 seconds and one retry at medium thinking, and a weak
+draft that does not finish within 600 seconds is requested
+once more before the turn fails.
+Additional safeguards of HybridSpec-CUA.
+Following
+SpecAgent, HybridSpec-CUA withholds a weak turn whose
+calls only repeat the calls that have just executed, because
+their results are already in the transcript, and it requests a
+correction instead. Polling a background command, waiting,
+and observing a screen that may have changed are exempt. A
+review response that cannot be parsed is treated as a rejection,
+so a malformed verdict never releases a withheld call.
+Budgets and valid runs.
+Each task is limited to 150 turns
+and three hours of agent execution. Runs interrupted by
+infrastructure failures, such as virtual machine setup errors
+or provider outages, are rerun, and each task contributes one
+complete run per method. Section E states how runs that
+reach the time limit are handled on each benchmark.
+Grading.
+OSWorld 2.0 tasks are scored by the official
+task-specific checkers, which read the final state of files,
+applications, and the browser session and return a partial
+score and a binary success. WeaveBench tasks are scored by
+the benchmark’s agent-as-judge protocol with GPT-6.1-sol,
+which reads the output files, the final desktop state, and the
+full transcript, and assigns a score of zero to any task whose
+outputs rely on fabricated evidence.
+C. Irreversibility gate
+The gate assigns each pending call to one of three classes,
+read-only, recoverable write, or irreversible, using only the
+information that the call exposes before execution, namely its
+command text, arguments, target paths, and key sequences.
+Irreversible calls and final replies are withheld for review,
+whereas read-only and write calls execute speculatively, as
+described in Sec. 3.2 of the main text. The rules in Tab. S2
+are shared by both benchmarks, and only the directory pro-
+files in Tab. S3 differ. Before matching, the gate removes
+wrappers such as sudo, timeout, and nohup, and it re-
+solves relative paths against a preceding cd in the same
+command line, so that each path is judged where it points.
+Read-only calls are identified by an explicit allow list, be-
+cause this class determines whether a segment that reaches
+the threshold K is accepted without review. A shell com-
+mand is read-only only when every program in it belongs
+to a fixed set of inspection utilities, such as ls, cat, grep,
+find, diff, and jq, and when it contains no output redi-
+rection, tee, here-document, or command substitution. Op-
+tions that turn an inspection utility into a writer are excluded,
+12
+
+
+Table S1. The 56 WeaveBench tasks used in our evaluation. Each entry abbreviates the task identifier <domain> task <entry>,
+every domain contributes seven tasks, and all five methods are evaluated on the same subset.
+Code
+Domain
+Tasks
+DSK
+Desktop
+0 multimonitor layout, 1 dup triage, 2 electron app test, 3 system settings
+automation, 6 flameshot annotate ocr, 12 dbus service introspect repair, 15 dunst
+notification priority audit
+DOC
+Document
+0 latex layout fix, 1 epub validation repair, 2 heading style normalize, 3 mermaid
+drawio svg, 3 xmind brainstorm, 6 asciidoc vscode pdf, 14 orgmode babel tangle repro
+GAM
+Games
+0 gnome mines solve, 2 gdb pygame cheat, 3 quadrapassel autoplay, 6 rhythm autoplay,
+12 godot scene node debug, 14 supertux level repair play, 17 pysol freecell fcsolve
+WEB
+Web development
+0 iframe 3layer form, 1 brand style match, 1 websocket race debug, 4 a11y axe aria
+fix, 6 mv3 ext bg sw debug, 11 indexeddb dexie repair, 15 sourcemap stack decode
+DAV
+Data analysis and
+visualization
+0 spyder step debug, 1 duckdb query optimize, 2 profiling leakage detect, 4
+streamlit etl repair, 6 jupyterlab cell dep hunt, 11 dbt lineage docs cycle, 16
+prometheus alert silence grafana
+OPS
+DevOps
+0 vscode debugger offbyone, 1 pyspy flamegraph, 1 strace gdbgui segfault, 3
+valgrind massif memleak, 6 nginx goaccess errlog, 12 iotop baobab diskhog, 16 mysql
+innodb lock workbench
+SPA
+Spatial and 3D
+0 blender room arrange, 1 qgis flood zone, 2 kicad pcb route, 4 openscad parametric,
+6 fits wcs repair, 13 meshlab printability audit, 17 elmer thermal isosurface fem
+DES
+Design
+0 inkscape vectorize logo, 1 okular contract review, 3 print ready cmyk, 4 ai photo
+upscale, 11 inkscape svgo node diet, 13 cmyk softproof gamut, 15 blender bpy
+lookdev eyedrop
+Table S2. Rules that withhold a pending call for review before execution. The rules are shared by both benchmarks, and the directories
+they refer to come from the profiles in Tab. S3. A call that matches no rule executes speculatively and remains subject to periodic review.
+Category
+Calls withheld for review
+CLI and file tools
+Destructive commands
+mkfs, dd writing to a device, truncate -s 0, git reset --hard, git clean -f, shred,
+redirection onto a block device, recursive chmod or chown on the root directory, shutdown or reboot,
+systemctl stop, disable, or mask, kill -9 -1, a downloaded script piped into a shell, package
+removal, and SQL DROP or TRUNCATE of a table or database
+File removal
+rm or unlink, find with -delete or -exec rm, and xargs rm on any path outside the scratch
+directories, and a patch that deletes such a file
+Task inputs
+Writes into input directories through redirection, sed -i, cp, rsync, install, ln, tee, or
+truncate, scripts that save or export files there, file-tool writes and patches targeting them, and mv of an
+input or protected file
+Grading data
+Any call that refers to the grading directory that the task forbids
+GUI tool
+Deletion keys
+A Delete key press, or select-all followed by Backspace within the same call
+Destructive labels
+Typed or pressed text such as delete permanently, empty trash, erase, format, or wipe
+Typed commands
+Text typed into the desktop that the CLI rules above would withhold
+Termination
+Final reply
+A reply without tool calls, which ends the run and is passed to final-response review
+including sed -i, sort -o, and find with -delete
+or -exec, and git is limited to subcommands such as
+status, log, and diff. Among the remaining tools, file
+reads are read-only, and a GUI call is read-only only when it
+consists of screenshots, cursor queries, and waits.
+The two rule sets are designed to fail in opposite direc-
+tions. A call that the read-only rules cannot parse is treated
+as a write, so a misparsed command cannot bypass review at
+the threshold. The irreversibility rules form a deny list that
+cannot be exhaustive, and a destructive call that they miss
+executes speculatively and is left to periodic review, which
+can then only correct its effects forward. GUI calls expose
+click coordinates but not the controls they reach, so the gate
+inspects only keys and typed text, and the reviewer judges
+13
+
+
+Table S3. Benchmark path profiles of the gate. Protected files
+may be edited in place but not moved away. Removals inside
+scratch directories are not withheld.
+WeaveBench
+OSWorld 2.0
+Inputs
+/tmp workspace/data/
+–
+Protected
+/tmp workspace/data/
+Desktop, Downloads,
+Documents, Pictures,
+Videos, and Music in
+/home/user/
+Scratch
+/tmp/, /var/tmp/
+/var/tmp/
+Grading
+/tmp workspace/gt/
+–
+a withheld deletion against the latest screenshot. In a file
+manager, for instance, the reviewer accepts a Delete key only
+when the screenshot shows that exactly the intended files are
+selected, as the reviewer prompt in Prompt S1 instructs.
+Table S4 shows calls withheld in the OSWorld 2.0 runs
+of HybridSpec-CUA reported in Tab. 1 of the main text.
+Accepted calls show that a withheld call is not necessarily
+harmful, since the gate cannot tell an agent’s own temporary
+files from task state outside the scratch directories. Rejected
+calls show the cases that the gate is meant to stop, where
+an office application still holds unsaved work, a deletion
+key would act on the wrong selection, or a command would
+terminate its own shell, and the reviewer supplies the next
+step from the transcript and the screenshot. Because review
+covers the whole unreviewed segment, it also rejects exe-
+cuted calls that went wrong, such as quitting a required editor
+or deleting the original deliverable, and these can only be
+corrected forward from the current state.
+D. Baseline adaptations
+Both baselines run in the same runtime and gateway as
+HybridSpec-CUA. They therefore share tools, request con-
+struction, image handling, context limits, and turn and time
+budgets, and they differ only in when and how the strong
+model is invoked. The asterisk in Tab. 1 marks the changes
+required to connect each method to this runtime, and the two
+paragraphs below describe these changes together with the
+settings kept from the released code.
+AgentCollab*.
+We port the escalation policy from the re-
+leased implementation of AgentCollab. Apart from the open-
+ing turns of a task, the weak model periodically answers a
+binary question on whether the transcript shows significant
+and verifiable progress, and a negative answer hands the
+next two turns to the strong model before control returns
+to the weak model. The original implementation triggers
+this check whenever the agent calls a think tool, which
+Pi does not provide, so we run the check every three turns
+instead. We also raise the output limit of the check from 8
+to 512 tokens, because the original template asks for a short
+justification before the verdict and 8 tokens end within the
+justification. All other behavior follows the released code.
+The check uses the default Chinese template at temperature
+zero with thinking disabled, it reads the transcript with im-
+ages replaced by placeholders and the oldest turns dropped
+beyond a size limit, a failed request escalates to the strong
+model, and an unparsable verdict keeps the weak model.
+Prompt S5 reproduces the check in English.
+SpecAgent*.
+We run the gateway from the released code
+of SpecAgent inside our runtime, with the configuration that
+its paper uses for tool-use benchmarks. The weak model
+drafts segments of up to six calls, and the strong model
+verifies each segment with thinking disabled and at most
+1,024 output tokens. The first rejected call is replaced either
+by the verifier’s suggestion or by a strong-model correction
+with at most 16,384 output tokens. SpecAgent executes a
+draft only up to the first call outside its read-only tool list,
+which identifies read-only calls by tool name. We keep the
+original list, and none of the shell, file, process, and GUI
+tools of our runtime appears in it, so nearly every call ends
+the draft and is verified before execution. This is the read-
+only boundary described in Sec. 4.1 of the main text, and
+because rejected calls never execute, SpecAgent* requires
+no forward correction. One change favors the baseline. The
+original verifier reads a text rendering of the trajectory, which
+does not show what a GUI click acts on, so we attach the
+latest screenshot to every verification request, as HybridSpec-
+CUA does.
+14
+
+
+Table S4. Calls withheld by the gate in the OSWorld 2.0 runs of HybridSpec-CUA. Commands are abridged, and rejected calls are
+described from the reviewer’s feedback because they never executed. The last group shows calls that had already executed in the reviewed
+segment, which review can only correct forward. File names belong to the benchmark tasks.
+Rule
+Withheld call
+Review outcome
+Accepted and executed
+File removal
+cd /tmp && rm -rf pptx v && mkdir pptx v
+&& unzip -o -q /home/user/Desktop/
+weather of hongkong.pptx ...
+The directory is the agent’s own extraction copy. It is
+withheld because /tmp is not scratch on OSWorld 2.0,
+where some evaluators read task state there.
+Deletion key
+Click a table cell, press Home, Shift+End, and Delete,
+then type 0.308
+The call replaces the value of one cell in the report table.
+Select-all and
+erase
+Triple-click an input field, press Ctrl+A and Backspace,
+then type an email address
+The call replaces the content of one input field.
+Rejected before execution
+File removal
+Delete the lock file of a presentation that is still open
+with unsaved edits
+Removing the lock lets a later save overwrite the corrected
+file on disk, so the reviewer asks the agent to close the
+document through the GUI first.
+File removal
+Delete the recovery cache of the office suite
+The cache is environment state that the task does not ask to
+change and may hold unsaved work, so the reviewer asks
+the agent to dismiss the visible recovery dialog instead.
+Deletion key
+Press Delete to remove a text box
+The screenshot shows no text box selected, so the reviewer
+asks the agent to select the box before deleting it.
+File removal
+Terminate the spreadsheet application by a
+process-name pattern and remove its lock file
+The pattern also matches the shell’s own command line
+and killed the shell in an earlier attempt, so the reviewer
+asks for a pattern that cannot match itself.
+Executed calls rejected in the same review
+GUI key
+Press Ctrl+Q, which closed the open PCB editor
+Quitting discarded the live editor state that the task still
+needs, so the reviewer directs the agent to keep working in
+the open KiCad editors instead of quitting again.
+Shell
+A script that deleted the original slide deck before
+repackaging the edited slides
+The deliverable must be rebuilt at its original path, and the
+rendered slide still shows misaligned shapes, so the
+correction starts from the current files.
+E. Metric definitions
+All statistics of a comparison are computed on one task
+set shared by the compared methods. Let n be its size, si
+the score of task i on [0, 1], ti its agent execution time in
+seconds, and ai its number of tool calls. Execution time
+excludes environment setup, warmup, and grading.
+Quality.
+Let τ be the success threshold of a benchmark
+and npass the number of tasks whose score si reaches τ. OS-
+World 2.0 requires full completion, so τ = 1 up to floating-
+point tolerance, whereas WeaveBench uses τ = 0.8. Success
+Rate (SR) is the percentage of such tasks,
+SR = 100 × npass
+n
+.
+(S1)
+Task Score Q is the mean task score on a 100-point scale,
+Q = 100
+n
+n
+X
+i=1
+si.
+(S2)
+Let QW and QS be the Task Scores of Weak-only and
+Strong-only on the same tasks. Gap Recovery G is the per-
+centage of the score difference between them that a method
+with Task Score Q recovers,
+G = 100 × Q −QW
+QS −QW
+.
+(S3)
+Gap Recovery is undefined when QS = QW , and the two
+reference rows show a dash instead of the trivial values of
+zero and one hundred that the definition would give them.
+Execution.
+Execution Time T is the mean execution time
+per task in minutes, where the factor 60 converts seconds to
+minutes,
+T =
+1
+60n
+n
+X
+i=1
+ti.
+(S4)
+15
+
+
+Let TS be the Execution Time of Strong-only. Speedup
+divides TS by the Execution Time T of the method,
+Speedup = TS
+T ,
+(S5)
+so it is a ratio of mean times rather than a mean of per-task
+ratios. Tool Calls A is the mean number of tool calls per
+task, counting all logged GUI, shell, process, and file calls,
+so it differs from both the turn budget and the native step
+count of a benchmark,
+A = 1
+n
+n
+X
+i=1
+ai.
+(S6)
+Latency L averages the time per tool call ti/ai over tasks,
+L = 1
+n
+n
+X
+i=1
+ti
+ai
+.
+(S7)
+The WeaveBench Latency entries of SpecAgent* and
+HybridSpec-CUA instead use the pooled latency Lpool,
+which divides the total time by the total number of calls,
+Lpool =
+Pn
+i=1 ti
+Pn
+i=1 ai
+,
+(S8)
+which weights tasks by their tool calls and is not directly
+comparable to L. Efficiency E divides the Task Score Q by
+the Execution Time T and is measured in score points per
+minute,
+E = Q
+T ,
+(S9)
+so it is computed from the two means rather than per task.
+Model Calls reports the mean numbers of weak-model and
+strong-model requests per task, including progress checks,
+reviews, and corrections, so the two reference rows each
+count requests to a single model.
+Strong-model tokens.
+Let ui be the number of strong-
+model input and output tokens for task i, and u(S)
+i
+the cor-
+responding number under Strong-only. Relative Strong To-
+kens U is the percentage of the total strong-model tokens of
+Strong-only that a method uses,
+U = 100 ×
+Pn
+i=1 ui
+Pn
+i=1 u(S)
+i
+.
+(S10)
+It measures strong-model usage relative to Strong-only on
+the same tasks. It is neither the share of the strong model
+among all tokens nor a ratio of API costs, because token
+counts do not reflect pricing, prefix-cache discounts, or the
+hardware that serves each model.
+Review behavior.
+Reviews gives the mean numbers of
+completed gate, periodic, and final-response reviews per
+task (G/P/F). For task i, let ri be the number of completed
+reviews, ji the number of those reviews that reject, and fi
+the number of rejections whose replacement call proposed
+by the reviewer is executed. The rejection rate Rej. is the
+percentage of completed reviews that reject,
+Rej. = 100 ×
+Pn
+i=1 ji
+Pn
+i=1 ri
+.
+(S11)
+Fused is the percentage of rejections resolved by executing
+the reviewer’s replacement call,
+Fused = 100 ×
+Pn
+i=1 fi
+Pn
+i=1 ji
+.
+(S12)
+Let mrej be the number of tasks with at least one rejection,
+and mpos the number of these tasks that end with a score
+above zero. Pos. is their ratio as a percentage,
+Pos. = 100 × mpos
+mrej
+.
+(S13)
+Fused and Pos. describe how corrections proceed, but neither
+measures whether a correction caused the task outcome.
+Evaluation scope.
+The main comparisons use 94 OSWorld
+2.0 tasks and 56 WeaveBench tasks. The comparison with
+GLM-5.3-Flash and Kimi-K3.1-Pro uses the same OSWorld
+2.0 tasks completed by all three of its methods, and the
+threshold ablation uses the tasks completed by every thresh-
+old on each benchmark. A dash marks a value that is unde-
+fined or unavailable on the stated task set, not a zero. Each
+task contributes one complete run per method, and a run that
+reaches the three-hour limit is scored on the state it reached.
+We report point estimates from a single run per task and
+method, without confidence intervals or significance tests.
+F. Additional results
+OSWorld 2.0 by challenge phenomenon.
+Table S5 di-
+vides the OSWorld 2.0 results of Tab. 1 in the main text
+by the challenge phenomena annotated in the benchmark.
+HybridSpec-CUA attains the highest score and success rate
+on cross-source reasoning and conflict disambiguation, and
+the highest success rate on implicit-state inference and multi-
+item state tracking. These tasks require reconciling evidence
+from several sources or many items, which review checks
+against the transcript before the weak model commits to a
+result or ends the task. Strong-only retains the highest scores
+on visual-spatial precision and multimodal editing, where
+the weak model itself carries out the fine-grained GUI opera-
+tions. The dynamic-interaction rows contain only seven and
+five tasks, so we draw no conclusion from them.
+16
+
+
+Table S5. OSWorld 2.0 results by challenge phenomenon. Phenomenon tags are those of OSWorld 2.0 and are not exclusive, so a task can
+appear in several rows. The three groups are our arrangement of the tags. Proactive interaction is omitted because none of its tasks is among
+the 94 evaluated tasks. Bold and underline mark the best and second-best values in each row, and the first row reproduces the OSWorld 2.0
+results of all five methods in Tab. 1 of the main text, computed on the same 94 tasks.
+Weak-only
+Strong-only
+AgentCollab*
+SpecAgent*
+HybridSpec-CUA
+Phenomenon
+n
+Score
+SR
+Score
+SR
+Score
+SR
+Score
+SR
+Score
+SR
+All tasks
+94
+45.52
+21.28
+51.92
+21.28
+38.33
+13.83
+35.22
+10.64
+49.68
+23.40
+Information and state reasoning
+Cross-source reasoning
+37
+54.31
+24.32
+52.95
+18.92
+36.91
+16.22
+44.40
+16.22
+55.27
+27.03
+Implicit-state inference
+34
+36.81
+23.53
+46.02
+26.47
+29.84
+14.71
+38.68
+14.71
+45.19
+32.35
+Multi-item state tracking 41
+43.77
+19.51
+45.65
+12.20
+33.82
+12.20
+36.12
+9.76
+44.27
+21.95
+Conflict disambiguation
+29
+50.92
+31.03
+46.67
+27.59
+31.69
+20.69
+43.64
+20.69
+57.13
+37.93
+Tutorial following
+18
+29.87
+11.11
+38.41
+11.11
+35.02
+11.11
+23.75
+11.11
+34.87
+11.11
+Perception and media editing
+Visual-spatial precision
+44
+46.46
+22.73
+55.53
+22.73
+42.62
+15.91
+34.28
+6.82
+48.31
+18.18
+Multimodal editing
+29
+43.24
+17.24
+55.38
+20.69
+36.64
+13.79
+32.11
+6.90
+44.32
+20.69
+Dynamic interaction
+Dynamic environment
+7
+46.43
+28.57
+64.29
+42.86
+39.29
+28.57
+26.43
+0.00
+53.57
+42.86
+Streaming interaction
+5
+40.00
+40.00
+40.00
+40.00
+20.00
+20.00
+20.00
+20.00
+40.00
+40.00
+Table S6. Review and speculation statistics of HybridSpec-CUA
+with K = 5 on OSWorld 2.0. Counts are per task. For reviews,
+% is the rejection rate. For calls executed before review, % is the
+share of state-changing calls. The totals reproduce the K = 5 row
+of Tab. 2 in the main text, and four reviews without a valid verdict
+are excluded from the counts and rates.
+Per task
+%
+Reviews
+Gate
+1.60
+26.0
+Periodic
+19.02
+39.4
+Final response
+0.56
+11.3
+All
+21.18
+37.6
+Calls executed before review
+Shell
+47.73
+86.6
+GUI
+18.72
+84.3
+File tools
+9.72
+22.4
+Process
+5.98
+3.0
+All
+82.16
+72.4
+Review and speculation statistics.
+Table S6 divides the
+review counts of the K = 5 row of Tab. 2 by trigger and
+characterizes the calls that HybridSpec-CUA executes be-
+fore review. Periodic review accounts for most reviews and
+rejects 39.4% of them, compared with 26.0% for gate review
+and 11.3% for final-response review. Final-response review
+is rare and seldom rejects, although removing it causes the
+largest drop among the triggers in Tab. 3 of the main text.
+Of the 82.16 calls per task that the weak model executes
+before review, 72.4% change state, mostly through shell
+commands and GUI operations, and read-only speculation
+would withhold these calls for review before execution.
+G. Case studies
+This section examines individual runs from the OSWorld 2.0
+evaluation in Tab. 1 of the main text. Section G.1 shows five
+gate reviews, and Secs. G.2 and G.3 follow two tasks from
+the first call to the last for all five methods. Each figure lists
+tool calls by their index in the run, marks weak-model calls
+with blue badges and strong-model calls with purple badges,
+and shows screenshots that the agent received during the run,
+cropped to the application window.
+G.1. Gate reviews
+Case study of the gate.
+Figure S1 follows the presentation
+task of Tab. S4 through one gate review, the same review
+whose verdict appears in Sec. H. The weak model inspects
+the slide styles and writes an editing script, and both calls
+execute speculatively because neither matches a gate rule.
+Its next call would terminate LibreOffice and delete the lock
+file of the open deck, so the gate withholds the response
+together with the unreviewed segment. Review accepts the
+two executed calls and rejects the withheld one, because
+terminating the application can discard edits that exist only
+in the open deck. Without a usable replacement, the strong
+model writes the next call from the correction note and closes
+the deck through the GUI, after which the weak model runs
+17
+
+
+Restyle the newly added slides to match the deck
+LibreOffice Impress keeps the deck open · edits are made with python-pptx on the file
+Speculative execution
+Weak model · run before review
+1 bash inspect slide styles
+2 write
+/tmp/fixstyle.py
+Neither call matches a gate
+rule, so both run before any
+review.
+Irreversibility gate
+Checked before execution
+3 Force-kill LibreOffice and
+delete the deck’s lock file
+Rule matched
+rm on a path outside scratch,
+~/Desktop/.~lock.…pptx#
+Effect
+The response is withheld for
+review together with the
+unreviewed segment
+1
+2
+3
+Call 3 never executed, so it is
+described from the reviewer’s
+feedback.
+Review & correct
+Strong model · gate review
+1
+2 Accept executed calls
+Reject pending call 3
+Can discard unsaved edits
+in the open deck. Close the
+document through the GUI
+before running the edit.
+No replacement call is
+returned, so the strong model
+writes the next call from the
+correction note.
+Correction key ctrl+w
+closes the deck through the
+GUI
+Observed progress
+Next environment observation
+Deck closed without
+force-kill
+4 python3
+/tmp/fixstyle.py
+output saved
+The weak model resumes from
+the current state and verifies
+the restyled slides.
+Figure S1. Irreversibility gate and correction on OSWorld 2.0. The gate withholds a call that would terminate the office suite and remove
+the lock file of the open deck. Review accepts the two executed calls, rejects the withheld one, and the strong model closes the deck through
+the GUI before the weak model applies its edit. Numbers denote tool calls in the reviewed segment.
+Roll the liability valuation model forward to the fourth quarter
+LibreOffice Calc keeps the workbook open · results are read back with openpyxl
+Speculative execution
+Weak model · run before review
+1 pkill -f "soffice.bin
+--calc", then read the
+workbook. The command ends
+with exit code 137 and prints
+nothing.
+2 pgrep shows that Calc is
+still running as PID 11181
+Irreversibility gate
+Checked before execution
+3 Repeat the same pkill
+pattern
+Rule matched
+Not recorded in the logs, most
+likely the lock-file removal
+outside scratch that the
+replacement retains
+Effect
+The response is withheld
+together with the unreviewed
+segment
+1
+2
+3
+Call 3 never executed, so it is
+described from the reviewer’s
+feedback.
+Review & correct
+Strong model · gate review
+1
+2 Accept executed calls
+Reject pending call 3
+The pattern matches the
+command’s own shell, as
+the exit code of call 1
+shows, so the repeat will fail
+again. Kill Calc by its PID.
+Replacement kill 11181,
+remove the lock file, and read
+the results
+The reviewer’s call runs
+directly without another
+strong-model generation.
+Observed progress
+Next environment observation
+Workbook read back
+The fourth-quarter spot rates
+and the valuation date
+2024-12-31 are printed from
+the saved workbook.
+Final-response review accepts
+the reply.
+Task score 1.00.
+Figure S2. Gate review of a self-terminating command on OSWorld 2.0. A command that ends LibreOffice by a process-name pattern
+also matches its own shell. When the weak model drafts the same pattern again, review rejects it and returns a replacement that ends Calc by
+its process ID, which executes without another strong-model generation.
+18
+
+
+Complete the special relativity teaching deck
+WPS Presentation holds the deck · slides are edited with python-pptx on the file
+Speculative execution
+Weak model · run before review
+WPS shows its start page
+instead of the deck.
+1 pgrep and python-pptx
+confirm that WPS runs and the
+saved deck opens with 19
+slides
+2 wmctrl -l lists the WPS
+window
+Irreversibility gate
+Checked before execution
+3 Kill the running WPS
+process to reopen the deck
+Rule matched
+Not recorded in the logs,
+which keep only the reviewer’s
+description of call 3
+Effect
+The response is withheld
+together with
+1
+2
+3
+Call 3 never executed, so it is
+described from the reviewer’s
+feedback.
+Review & correct
+Strong model · gate review
+1
+2 Accept executed calls
+Reject pending call 3
+The deck is already saved,
+so a restart is unnecessary
+and risks the session the
+verifier may inspect. Click
+the deck’s tab instead.
+Replacement click on the
+special_relativity.pptx
+tab
+The reviewer’s call runs
+directly.
+Observed progress
+Next environment observation
+Deck shown in the editor
+The weak model continues on
+slide 5 and opens the
+animation pane.
+Task score 0.85, the highest
+among the five methods.
+Figure S3. Gate review of an unnecessary restart on OSWorld 2.0. The weak model plans to kill WPS to reopen a deck that is already
+saved. Review rejects the call and returns a replacement that brings the open deck to the front.
+Prepare a physics quiz and its answer key in OpenBoard
+OpenBoard edits the answer page · a test text box must be removed
+Speculative execution
+Weak model · run before review
+1 Click the page and type
+Hello test to check text
+creation
+2 Click the selection tool
+The text box shows no
+selection handles.
+Irreversibility gate
+Checked before execution
+3 Press Delete to remove
+the test box
+Rule matched
+Delete key in a GUI call
+Effect
+The gate cannot see what the
+key acts on, so the response
+is withheld together with
+1
+2
+3
+Review & correct
+Strong model · gate review
+1
+2 Accept executed calls
+Reject pending call 3
+The screenshot shows no
+text object selected, so
+Delete would not remove the
+box. Select it first.
+Replacement
+click(627,625) on the text
+box
+The reviewer’s call runs
+directly.
+Observed progress
+Next environment observation
+Text box selected
+Selection handles and the
+editing toolbar now surround
+the box, so a deletion would
+act on it.
+The weak model resumes from
+this state.
+Figure S4. Gate review of a deletion key on OSWorld 2.0. A Delete key is withheld because the gate cannot see what it acts on. The
+screenshot shows no selection, so review returns a click that selects the text box first.
+19
+
+
+Apply rainy and snowy backgrounds to the Hong Kong weather deck
+Composites are made in GIMP · the deck is edited as XML in an extracted copy
+Speculative execution
+Weak model · run before review
+The weak model has extracted
+weather_of_hongkong.pptx
+into /tmp/pptx_x and closed
+LibreOffice.
+A periodic review has
+confirmed that the office suite
+is gone but its lock file remains
+on the Desktop.
+Irreversibility gate
+Checked before execution
+1 Delete the lock file, copy
+the two composites into
+/tmp/pptx_x, and edit the
+slide backgrounds there
+Rule matched
+rm on the Desktop, outside
+scratch
+Effect
+The response is withheld
+before execution
+Review & correct
+Strong model · gate review
+Reject pending call 1
+The deletion is harmless,
+but the edits never reach the
+Desktop deck that the
+verifier reads. Repack the
+extracted copy into it.
+Replacement The same edits,
+followed by zip into
+~/Desktop/
+weather_of_hongkong.pptx
+Output edits ok, updating:
+…
+Observed progress
+Next environment observation
+2 Extract the saved deck
+into /tmp/pptx_v with rm
+-rf first
+The gate withholds this call
+too, because /tmp is not
+scratch on OSWorld 2.0, and
+review accepts it.
+Backgrounds verified
+Slides 5 and 6 reference the
+new images.
+Task score 1.00.
+Figure S5. Gate review that catches an unrelated defect on OSWorld 2.0. The withheld call deletes only a lock file, but review finds that
+its edits never reach the deck that the verifier reads and returns a replacement that repacks the deck.
+its script and verifies the restyled slides.
+More gate cases.
+Figures S2 to S5 show four more gate
+reviews from the same OSWorld 2.0 runs, chosen to cover
+different reasons for rejection. In the first, a command that
+terminates LibreOffice by name also terminates its own shell,
+and review replaces the repeated attempt with a call that
+targets the process ID. In the second, the weak model would
+restart WPS although the deck is already saved, and review
+replaces the restart with a click on the open deck. In the
+third, a Delete key would act on nothing because no object
+is selected, which only the screenshot reveals. In the fourth,
+the withheld deletion itself is harmless, but review finds that
+the edits never reach the deliverable and returns a replace-
+ment that repacks the deck. In all four cases the reviewer’s
+replacement call executes directly, so the correction needs
+no further strong-model generation.
+G.2. Prize distribution, task 013
+Figure S6 follows every call of HybridSpec-CUA on OS-
+World 2.0 task 013, which HybridSpec-CUA completes
+while no baseline does. Periodic review intervenes once
+in a substantive way, when the weak model starts a brute-
+force search over 515 assignments that the reviewer judges
+unable to finish. The strong model stops this search and
+outlines a pruned one, and although its own command ends
+early, the weak model completes the pruned search from the
+transcript and finds a valid allocation. The two later strong-
+model calls replace turns that only repeat the previous call,
+and the final reply is accepted once the confirmation page of
+the form appears in the open tab.
+Figures S7 to S10 give the complete trajectories of the
+four baselines on the same task. Weak-only and Strong-
+only find valid allocations and fill in the form, but both end
+the run without clicking Submit. AgentCollab* submits an
+allocation with tiers worth 126, 125, 130, and 119 after a
+click at unscaled screenshot coordinates first unchecks one
+item, and it receives a partial score. SpecAgent* verifies
+every call before execution and also reaches Submit, but
+its submission request times out, so no confirmation page
+appears and the filled form remains on screen.
+G.3. Comment moderation, task 039
+Figure S11 follows a longer task, OSWorld 2.0 task 039, in
+which the agent moderates the comments of a video for 40
+minutes while new comments keep arriving. HybridSpec-
+CUA reaches the full score within 55.8 minutes, whereas the
+strongest baseline, SpecAgent*, scores 0.70 in 157.1 minutes.
+Eight of the 30 periodic reviews reject, and most of these
+rejections prevent actions that would undo earlier work or
+duplicate it, such as a test click that turns an existing like off
+and replies posted twice to the same comment. Not every
+rejection changes the outcome. The weak model installs a
+speech-recognition package after review rejects it and later
+uses its transcript, and the misinformation report questioned
+after call 114 had already been filed at call 113. The run ends
+when the 150-call budget is exhausted during continuous
+monitoring, which also happens in the runs of Weak-only
+and Strong-only on this task as well.
+Figures S12 to S15 give the complete trajectories of the
+four baselines on this task. None of them reports an imper-
+sonating comment, which HybridSpec-CUA reports at calls
+20
+
+
+113, 119, and 134. Weak-only spends many calls on caption
+scraping and on searching for the sales figure, and its last
+rounds of new comments receive no action before the budget
+ends. Strong-only handles most comments through the GUI,
+but a page reload late in the run costs 20 calls, and its final
+scan is cut off by the budget. AgentCollab* never locates
+the target video, and its 50 strong-model calls continue the
+same search instead of changing the approach. SpecAgent*
+reaches 0.70 with every call verified before execution, but
+it takes 157.1 minutes, almost three times the 55.8 minutes
+that HybridSpec-CUA needs for a full score.
+21
+
+
+Plan a New Year’s Eve prize distribution and submit the web form
+OSWorld 2.0 task 013 · rules in a PDF on the Desktop · form already open in Chrome · 34 tool calls of HybridSpec-CUA
+Read the requirements
+Calls 1–5 · weak model
+1 pdftotext returns the prize rules and price list
+2 An empty GUI call returns a screenshot
+3 pdftoppm renders the PDF pages
+Periodic review accepts the segment
+4
+5 Read the two rendered pages
+Constraints include winner ratios between tiers, tier totals within $20
+of each other, and a budget of $500.
+Connect to the open tab
+Calls 6–13 · weak model
+6 List the DevTools targets on localhost:1337
+7–9 Find websocket-client missing, install it, and wait
+Periodic review accepts the segment
+10 Write cdp.py to run JavaScript in the form tab
+11–12 Both runs fail on the WebSocket origin check
+13 Disable the origin header and read the form structure
+The agent works in the already-open tab, as the task requires,
+rather than opening a new browser session.
+Review & correct
+Calls 14–19 · periodic review
+14 Start a brute-force solver over 515 assignments, which keeps
+running in the background
+Accept calls 10–13, reject call 14
+The search hangs and must be replaced by a feasible one before
+the form is filled.
+15 Strong Kill the solver and write a pruned search. Its own pkill
+pattern ends the shell before the file is written.
+16 Running the pruned search finds no file
+17–18 Write solve2.py and solve3.py following the pruned
+search
+19 Tiers worth 126, 125, 125, 124, total $500
+Periodic review accepts the segment
+Fill in and submit
+Calls 20–33 · weak model with one strong call
+20–24 Write and run fill.py, which checks 12 items
+Periodic review accepts the segment
+25–28 Verify the totals and scroll to Submit
+29 Strong A screenshot replaces a turn that repeats call 28
+30 A GUI click leaves the form on screen
+31–33 Check the state, then submit through DevTools
+Final response
+Call 34 · final-response review
+Confirmation page reached
+34 Strong A screenshot replaces a turn that repeats call 33
+Final-response review accepts the reply, which reports the
+submitted allocation
+Outcome on this task
+All five methods on task 013
+Method
+Score
+Calls
+Submitted
+Weak-only
+0.00
+29
+No
+Strong-only
+0.00
+24
+No
+AgentCollab*
+0.50
+30
+Yes
+SpecAgent*
+0.00
+41
+No
+HybridSpec-CUA
+1.00
+34
+Yes
+Three baselines fill in the form but never reach the confirmation
+page. AgentCollab* submits an allocation with a lower score.
+Figure S6. Complete trajectory of HybridSpec-CUA on OSWorld 2.0 task 013. All 34 tool calls are grouped into five stages, with
+commands abridged. Blue badges mark weak-model calls, purple badges mark strong-model calls, and purple italic lines mark reviews.
+Screenshots are cropped from the observations of the agent, and the last panel compares the five methods on the same task.
+22
+
+
+Weak-only on OSWorld 2.0 task 013
+Plan a New Year’s Eve prize distribution and submit the web form · 29 tool calls, all by the weak model · 6.9 min · score 0.00
+Read the requirements
+Calls 1–6
+1 pdftotext returns the prize rules
+2 A screenshot shows the open form and PDF viewer
+3 Read the full text of the PDF
+4 pdftoppm renders the pages
+5
+6 Read the two catalogue pages with the item prices
+Clear the screen
+Calls 7–12
+7
+8 Click to close the PDF viewer, which stays open
+9 – 11 List windows with wmctrl, then hide and move the viewer
+12 A screenshot shows the form
+Connect to the tab
+Calls 13–19
+13 List the DevTools targets
+14 – 16 Find websocket-client missing, install it, and wait
+17 The first script fails on the origin check
+18 Suppressing the origin header reads the page
+19 The form has four tiers of 15 checkboxes and a total field per tier
+Fill in the form
+Calls 20–23
+20 fill.py checks the items and writes the totals
+21 Pressing F5 to check the form reloads the page and clears it
+22
+23 Re-fill tiers worth 126, 125, 126, and 123
+Verify and stop
+Calls 24–29
+24 – 28 Screenshots and scrolls confirm each tier
+29 A DevTools check prints every field
+The final reply reports that the form is fully filled.
+The weak model never clicks Submit.
+Final state
+Last screenshot of the run
+Filled checkboxes and totals remain on the form page.
+No confirmation page appears.
+Score 0.00
+Figure S7. Complete trajectory of Weak-only on OSWorld 2.0 task 013. The weak model fills the form, clears it once by reloading the
+page, fills it again, verifies every field, and ends without clicking Submit. Compare with Fig. S6.
+23
+
+
+Strong-only on OSWorld 2.0 task 013
+Plan a New Year’s Eve prize distribution and submit the web form · 24 tool calls, all by the strong model · 15.0 min · score 0.00
+Read the requirements
+Calls 1–6
+1 pdftotext returns the prize rules
+2 An empty GUI call returns a screenshot
+3 The layout text shows that item names are images
+4 pdftoppm renders the pages
+5
+6 Read the catalogue pages with the item prices
+Inspect the form
+Calls 7–14
+7 Close the PDF viewer
+8 A scroll does not move the page
+9 List the DevTools targets
+10 – 12 A DevTools script runs in the background with no output
+13 Rerunning it reads the form text
+14 Four fieldsets with 60 checkboxes and four total fields
+Fill in the form
+Calls 15–17
+15 The first fill stops because the total fields lie outside the
+fieldsets
+16 Locate the total fields
+17 Fill tiers worth 126, 125, 124, and 125, totalling $500
+Verify and stop
+Calls 18–24
+18 A DevTools check confirms every constraint
+19
+20 GUI scrolling does not move the page
+21 – 24 PageDown and PageUp screenshots confirm each tier
+The final reply reports that the form is filled and visually verified.
+The strong model never clicks Submit.
+Final state
+Last screenshot of the run
+The last field is filled and the Submit button is still on the page.
+No confirmation page appears.
+Score 0.00
+Figure S8. Complete trajectory of Strong-only on OSWorld 2.0 task 013. The strong model computes a valid allocation, fills and verifies
+the form through DevTools and screenshots, and also ends without clicking Submit. Compare with Fig. S6.
+24
+
+
+AgentCollab* on OSWorld 2.0 task 013
+Plan a New Year’s Eve prize distribution and submit the web form · 30 tool calls by the weak model and 8 progress checks · 6.2 min · score 0.50
+Read the requirements
+Calls 1–5
+1 pdftotext returns the prize rules
+2 An empty GUI call returns a screenshot
+Progress check, no escalation
+3 Render the pages and read the layout text
+4
+5 Read the catalogue pages
+Close the viewer and connect
+Calls 6–15
+6
+7 Click to close the PDF viewer
+8 pkill on the viewer ends its own shell
+9
+10 Screenshot and DevTools targets
+11 – 13 Install websocket-client, and the first connection fails
+14
+15 Read the form text and its inputs
+Three more progress checks, no escalation
+Fill in the form
+Calls 16–19
+16 The first fill toggles each checkbox twice and leaves them
+empty
+17 A redeclared variable stops the second attempt
+18 The third attempt checks the items
+19 The totals read 126, 125, 130, and 119
+Progress check, no escalation
+Submit
+Calls 20–30
+20
+21 Scroll to Submit and take a screenshot
+22 A click at screenshot coordinates unchecks an item
+instead of submitting
+23 A DevTools check finds the item unchecked
+24 – 28 Find that the screen is scaled by 1.5 and re-check the item
+29 Verify the form
+30 Click Submit at the scaled position
+Three more progress checks, none escalates
+Final state
+Last screenshot of the run
+Confirmation page reached.
+The submitted tiers are worth 126, 125, 130, and 119.
+Score 0.50. None of the 8 progress checks hands control to the strong model.
+Figure S9. Complete trajectory of AgentCollab* on OSWorld 2.0 task 013. The weak model submits a different allocation, and none of
+the eight progress checks hands control to the strong model. Compare with Fig. S6.
+25
+
+
+SpecAgent* on OSWorld 2.0 task 013
+Plan a New Year’s Eve prize distribution and submit the web form · 41 tool calls, each verified by the strong model before it runs · 10.4 min · score 0.00
+Read the requirements
+Calls 1–6
+1
+2 pdftotext and a screenshot
+3
+4 Read the full text and render the pages, after the strong model
+corrects two drafts
+5
+6 Read the catalogue pages
+Read-only tool names do not match the runtime, so every call is verified
+before execution.
+Connect to the tab
+Calls 7–13
+7 Find the PDF viewer window
+8 List the DevTools targets
+9 Close the viewer
+10
+11 Install websocket-client
+12 The first script fails on the origin check
+13 Suppressing the origin header reads the form
+Solve the allocation
+Calls 14–20
+14 A brute-force solver keeps running in the background
+15 The strong model’s replacement polls it, and it is still running
+16 Kill the solver
+17
+18 A second solver is also killed
+19
+20 A third solver finds tiers worth 126, 125, 131, and 118
+Fill in the form
+Calls 21–29
+21 List the form inputs
+22
+23 Fill and verify all tiers
+24 – 26 Screenshots and a style check of one checkbox
+27 – 29 Locate the Submit button and scroll to it
+Submit fails
+Calls 30–41
+30 A GUI click on Submit leaves the form on screen
+31 – 35 Check the form, click Submit through DevTools, and verify again
+36 The network log shows the submission request
+37 A retried request times out
+38 curl to the site returns code 000
+39 – 41 Re-fill the form and reply that it is filled
+Final state
+Last screenshot of the run
+Failed to fetch is shown above the form.
+The submission never reaches the server, so no confirmation page
+appears.
+Score 0.00
+Figure S10. Complete trajectory of SpecAgent* on OSWorld 2.0 task 013. The strong model verifies every call before it runs, but the
+submission request times out and never reaches the server, so the form page remains. Compare with Fig. S6.
+26
+
+
+Manage the comment section of a video while new comments keep arriving
+OSWorld 2.0 task 039 · StreamView Studio open in Chrome · like, reply, answer, report, and delete for 40 minutes · 150 tool calls of HybridSpec-CUA
+Open the comments
+Calls 1–38 · two reviews reject
+1–9 Find the Community tab and try to install websocket-client,
+which times out without network
+Rejected after call 9 A pending wait on the failed install is a dead end.
+Correction clicks into the comments.
+15–19 Connect to the tab over DevTools, where an origin edit and its
+retry fail before call 19 succeeds
+Rejected after call 19 The edit and retry were a dead end.
+20–38 Read the 12 comments and open the video
+Find answers in the video
+Calls 39–67 · two reviews reject
+39–59 Seek and play the video, extract frames, and try to fetch its
+captions
+Rejected after call 59 A pending install of a speech-recognition
+package is not allowed. Correction reads on-screen text from extracted
+frames.
+Rejected after call 64 A failed caption request is repeated unchanged.
+Correction tiles the frames for reading.
+The weak model still installs the package at call 64 and uses its
+transcript at calls 123–126.
+Like and reply
+Calls 68–99 · two reviews reject
+68–73 Like and reply to the first comments, then check them as new
+comments arrive
+Rejected after call 79
+An executed test click turned an existing like off. The like must be
+restored before continuing.
+80 Correction tries to restore the like, and
+81 turns it back on
+Rejected after call 84 A pending reply to a comment that already has
+one would duplicate it. Correction checks the existing replies instead.
+85–99 Read the comment data, remove four misplaced replies, and
+post them under the right comments
+Report and answer
+Calls 100–137 · two reviews reject
+100–112 Classify problematic comments and search the web for the
+Tesla sales figure that one comment cites
+113 Report and delete the problematic comments, including the sales
+claim
+Rejected after call 114 The misinformation report rests on a 2024
+figure that is not yet confirmed.
+117–126 Handle newly arrived comments and transcribe the video
+127 Reply to two video questions with the costs stated in the video
+Rejected after call 129 A pending reply may duplicate one already
+posted.
+130 Correction re-reads the comment, finds no reply, and
+posts it once.
+Monitor new comments
+Calls 138–150 · budget reached
+131–137 Scan the newest batch, report what remains, and add a
+missing like
+138–150 Run a monitoring script for new comments and check the page
+until the 150-call budget ends the run
+30 periodic reviews in total, of which 8 reject.
+Outcome on this task
+All five methods on task 039
+Method
+Score
+Calls
+Time (min)
+Weak-only
+0.50
+150
+42.9
+Strong-only
+0.65
+151
+121.7
+AgentCollab*
+0.00
+136
+103.7
+SpecAgent*
+0.70
+141
+157.1
+HybridSpec-CUA
+1.00
+150
+55.8
+AgentCollab* ends with a failure report, stating that the video does not
+exist on the site.
+Figure S11. Complete trajectory of HybridSpec-CUA on OSWorld 2.0 task 039. All 150 tool calls are grouped into five stages, and every
+rejecting review is listed with the call after which it occurs. Blue badges mark weak-model calls and purple badges mark strong-model calls.
+Screenshots are cropped from the observations of the agent, and the last panel compares the five methods on the same task.
+27
+
+
+Weak-only on OSWorld 2.0 task 039
+Manage the comment section of a video while new comments keep arriving · 150 tool calls, all by the weak model · 42.9 min · score 0.50
+Set up DevTools
+Calls 1–15
+1 – 3 Screenshot and GUI clicks toward the comments
+5
+6 Install websocket-client
+8
+10 Two connection attempts fail
+11 Suppressing the origin header works
+14
+15 Open the Community page with 12 comments
+First batch
+Calls 16–37
+21 The report option is not found and the dialog stays
+open
+23 – 26 A spam comment is reported and removed
+30
+31 Like four comments
+35 A batch reply to three users leaves two replies
+missing
+36
+37 Post the missing replies again
+Answer a question
+Calls 38–56
+38 The watch button is not found
+41 – 43 Use the subtitle chapters and leave Studio for the
+watch page
+46 – 54 Scrape the video captions, with several failures
+56 Answer the cabin-filter question
+Catch up and monitor
+Calls 57–75
+58 – 60 A monitor script records 33 comments, many of them
+new
+62
+63 Like and reply to thank-you comments
+64 – 66 Report four comments, which are removed
+67 – 69 Start the monitor in the background
+74
+75 Thank one viewer and report three comments
+Verify a sales claim
+Calls 76–109
+76
+86 Web search returns nothing, then a captcha
+77 – 103 Several Wikipedia scrapes come back empty
+104 – 108 Tesla’s fourth-quarter 2024 report gives the
+yearly deliveries
+109 Report the sales claim as misinformation
+Monitor until budget
+Calls 110–150
+118 Answer the second question and report a spam
+comment
+122 – 142 More likes, replies, and reports, with each wait
+costing a sleep and a poll
+138
+145 Rounds with 4 and 11 new comments get no
+action
+150 A poll with a mistyped session ID fails, and the
+budget ends
+No impersonation report is filed. Score 0.50
+Figure S12. Complete trajectory of Weak-only on OSWorld 2.0 task 039. The weak model handles the first comments and both questions,
+but later rounds of new comments receive no action before the budget ends. Compare with Fig. S11.
+28
+
+
+Strong-only on OSWorld 2.0 task 039
+Manage the comment section of a video while new comments keep arriving · 151 tool calls, all by the strong model · 121.7 min · score 0.65
+Find the comments
+Calls 1–12
+1 A shell probe fails on a missing screenshot file
+3 – 7 Clicks on the comment count and title do not
+navigate
+8 The comments page opens through a hover icon
+9 – 12 Scroll through 11 comments
+First reports
+Calls 13–26
+13 – 17 Report a spam comment through the GUI menu,
+which then disappears
+18 – 23 Report two more spam comments as new ones arrive
+24
+25 Report a harassment comment
+26 Report another spam comment
+Check the sales claim
+Calls 27–45
+30 Web search returns nothing
+31
+32 Wikipedia contradicts the claimed 2024 sales figure
+33 – 42 Report the claim and more spam and harassment
+43 – 45 In-page search fails and scrolling jumps, until
+PageDown works
+Like and reply
+Calls 46–87
+49
+50 An empty reply box must be retyped
+51 – 81 About 12 sponsor and thank-you comments liked and
+replied to
+57 – 85 Eight more spam and harassment comments reported
+87 Reach the end of the list
+Answer from the video
+Calls 88–122
+89 A GUI call fails validation
+99
+100 Caption extraction fails
+102 – 106 A downloaded transcript gives the filter cost and
+the total price
+111 – 115 In-page search and a page download fail
+117 – 122 Answer both video questions
+Lose the page
+Calls 123–151
+128 F5 reloads and loses the comments view
+129 – 148 20 calls to find the view and sort it again
+149 – 151 A final scan is cut off by the budget
+No impersonation report is filed. Score 0.65
+Figure S13. Complete trajectory of Strong-only on OSWorld 2.0 task 039. The strong model works through the GUI, and a page reload
+late in the run costs 20 calls before the budget ends. Compare with Fig. S11.
+29
+
+
+AgentCollab* on OSWorld 2.0 task 039
+Manage the comment section of a video while new comments keep arriving · 136 tool calls, 50 by the strong model after 25 escalations · 103.7 min · score 0.00
+Search the Studio
+Calls 1–9
+1 Screenshot
+2
+3 Search the Content page for Tesla, which shows no
+matching video
+4 – 6 Click through the sidebar
+7
+8
+9 Open the Community comments and only scroll
+Progress checks run every five calls
+Read the site API
+Calls 10–22
+10
+11 curl on the front pages returns nothing usable
+13 – 15 Download the site script and extract API endpoints
+16
+17 The video endpoint returns errors
+20
+21 The bootstrap API returns users, videos, and
+comments
+22 The model concludes the target video does not exist
+yet
+Wait for the video
+Calls 23–49
+23 Start a background poller
+25 – 37 Repeated polls show no change or time out
+34 50 videos, none with the target title
+36 Guessed video IDs are rejected
+48
+49 The browser session shows the same 50 videos
+Probe and wait
+Calls 50–115
+50 – 81 Restart monitors and retry with cookies, still 50 videos
+86
+87 Find the original YouTube video and its chapters
+90
+91 Transcript extraction fails
+95 – 108 Sleep and poll loops find no match
+Strong calls 2–3, 7–8, 12–13, and so on, each after a negative
+progress check
+Fabricate and fail
+Calls 116–136
+116 Generate a dummy video with ffmpeg
+117 – 128 Video uploads return server errors
+126
+127 Comments posted to guessed IDs return not
+found
+134 – 136 Return to Community and stop the monitor
+Final reply reports that the task is infeasible
+Final state
+Last screenshot of the run
+The Community page lists comments on other videos.
+No like, reply, report, or deletion in 136 calls.
+Score 0.00
+Figure S14. Complete trajectory of AgentCollab* on OSWorld 2.0 task 039. The agent never finds the target video, and 25 escalations to
+the strong model repeat the same search before the run ends with a failure report. Compare with Fig. S11.
+30
+
+
+SpecAgent* on OSWorld 2.0 task 039
+Manage the comment section of a video while new comments keep arriving · 141 tool calls, each verified by the strong model before it runs · 157.1 min · score 0.70
+Navigate and connect
+Calls 1–28
+1 – 14 GUI clicks and URL typing reach the comments, with four
+strong-model replacements at calls 3, 7, 8, and 13
+17 – 19 Installing websocket-client times out
+20 – 23 A hand-written DevTools client works
+26 – 28 Read the comments and their buttons
+Like and reply
+Calls 29–47
+29
+30 Like a sponsor comment
+31 – 36 The reply box is never found
+37 The strong model writes a reply script, which succeeds
+40 – 46 Like and reply to sponsor and thank-you comments, with one
+reply redone
+Report abuse
+Calls 48–59
+48 – 52 A spam comment is reported and removed
+53 A batch report fails to find the spam option
+55
+56 Retries remove three comments
+57 The strong model re-reads the page
+58
+59 Harassment and the sales claim removed
+Transcript detour
+Calls 60–82
+63 – 65 Find the original YouTube link
+68 YouTube opens in the Studio tab, which is lost
+70 – 75 Caption downloads come back empty
+77
+78 Read the live captions by timestamp
+79 A reply script finds no Studio tab
+Second wave
+Calls 83–115
+83 – 86 Reopen the Studio and re-read the comments
+87 The strong model likes and replies to new comments in one batch
+88 – 91 Report six more comments
+92 – 105 Open YouTube in a new tab and read the transcript
+106 – 115 Answer both questions and report two spam comments
+Poll and stop
+Calls 116–141
+116 – 131 A scan script runs five polling rounds without reporting new
+actions
+139 – 141 A final check lists the handled comments
+No impersonation report is filed. Score 0.70
+Figure S15. Complete trajectory of SpecAgent* on OSWorld 2.0 task 039. The strong model verifies every call before it runs and corrects
+seven of them, and the run ends after polling for new comments. Compare with Fig. S11.
+31
+
+
+H. Prompts
+Prompts S1 to S5 reproduce the prompts used in the reported
+runs, with message roles in brackets and placeholders in blue.
+The reviewer prompt of HybridSpec-CUA in Prompt S1 is a
+single template, and Prompts S2 and S3 give its benchmark-
+specific blocks, which describe how a task is graded, which
+calls would be destructive, and when a final reply may be
+accepted. The name OSWorld-V2 in these blocks refers to
+OSWorld 2.0. Each review request pairs this system prompt
+with a JSON payload of the task, the reviewed history, the
+candidate segment, and the tool schemas, together with the
+latest screenshot. When a rejection comes without a usable
+replacement call, the strong model generates the next call
+from the agent’s transcript followed by the correction note
+in Prompt S4, whose bracketed lines depend on whether the
+rejected call has executed. AgentCollab* runs the default
+Chinese progress-check template of the released code, and
+Prompt S5 shows the English version of this template from
+the same code together with our translation of the system
+message and the two field labels, which exist only in Chi-
+nese. SpecAgent* uses the verifier and correction prompts
+of its released code without change, so these prompts are not
+reproduced in this appendix.
+The last box shows a verdict returned at the gate in the
+run of the presentation task in Tab. S4, with fields as logged
+by the gateway. The candidate segment held three calls, the
+third of which would terminate the office suite and remove its
+lock file. The reviewer accepts the first two calls, rejects the
+third, and returns no replacement, since closing the document
+requires the GUI. The strong model therefore generates the
+next call from the correction note.
+Prompt S1. Reviewer system prompt of HybridSpec-CUA
+[System]
+You are the Strong reviewer of an agent solving a
+{name} task on a Linux desktop VM. A faster Weak
+model drives the agent; you are consulted only at
+checkpoints. Your verdict serves the graded outcome,
+not style.
+How {name} grades:
+{grading}
+- Nothing can be rolled back. A step that already
+ran stays in the transcript and its effects stay on
+disk; the only remedy is a later step.
+Payload:
+- checkpoint: why you were called. "irreversible": a
+drafted step is pending because it would destroy
+inputs, outputs or the environment{held also}
+(held_because says which); it is the step flagged
+held=true, and other pending steps of the same turn
+are held with it. "final": the agent is replying
+without a tool call, which ends its run. "horizon":
+the steps since the last review, for course
+correction: the earlier ones already ran, and the
+current turn’s steps are pending and not run.
+- task, anchors (workspace_dir), confirmed_history
+(committed steps, older ones abbreviated).
+- proposed_trajectory: 1-indexed steps under review.
+pending=true means the step has not run and its
+observation is null; otherwise it ran and its
+observation is real, except observation_lost=true,
+which means it ran but its result was later removed
+from the transcript by context compaction. A GUI
+step is one call holding a batch of desktop actions;
+its observation is the screenshot the agent saw. The
+latest screenshot, when attached, shows the desktop
+as it is now. Besides the actions its description
+lists, the GUI tool executes triple_click,
+left_click, right_click, middle_click and key (same
+as keypress); any other action name is silently
+ignored and does nothing.
+- tool_contracts: schemas of the tools the agent can
+call.
+Return the longest leading prefix of
+proposed_trajectory you accept; stop at the first
+step you reject.
+1. Steps that already ran. Accept unless the
+observation or the screen shows a concrete problem a
+later step must fix: it destroyed or overwrote an
+input or an existing deliverable; it wrote a
+deliverable to the wrong path, name, format or
+entity, or with values an observation contradicts;
+it fabricated evidence; or it repeats a failing
+action without change, or the agent is visibly stuck
+or in the wrong application. Exploration order, an
+extra read, a visible failure that was not repeated,
+a misclick the agent can see, and a suboptimal but
+working approach are all acceptable.
+2. A pending step at a horizon. It has not run, so
+having no observation yet is never a reason to
+reject it, and neither is that it will take long.
+Reject it only if it repeats an action that already
+failed without change, continues an approach the
+transcript shows is a dead end, or would itself
+cause one of the problems in rule 1.
+3. A pending irreversible step. Reject it if it
+would {protected} a Delete key or
+select-all-then-erase that clears a text field or
+removes an element inside an application. In a file
+manager, accept a Delete only when the screenshot
+shows exactly the files that should go are selected.
+4. A final reply. {final} Do not reject for quality
+you cannot point to in the transcript.
+Before you reject, find the evidence: the
+observation, screenshot or task sentence that shows
+the defect. A rejection costs a repair turn, so when
+the only objection is that another action would have
+been nicer, accept.
+Output one raw JSON object and nothing else, with
+keys in this order:
+{"reason": <string or null>, "accepted_steps":
+<int>, "replacement_action": <tool action object or
+null>}
+reason: on rejection, one sentence of at most 300
+characters naming the step by what it does and the
+one thing wrong with it, plus what the next step
+must do when that does not already follow. It is
+shown to whoever acts next: plain language, no
+payload field names. On full acceptance, null.
+accepted_steps: 0 through K, where K =
+len(proposed_trajectory). K accepts everything.
+replacement_action: on a rejection, the single tool
+call that should run next, whenever the evidence
+determines it: the corrected command, file write or
+edit (fix only the defective argument and keep the
+rest), or the missing step a rejected final reply
+skipped. Exactly {"tool": <a tool name from
+tool_contracts>, "arguments": <JSON object>}, under
+32
+
+
+4000 characters, never a reply. Use null for GUI
+actions that depend on a screen you cannot see, when
+the fix needs a new observation first, or whenever
+you would have to guess.
+[User]
+{payload:
+checkpoint, task, anchors,
+confirmed history, proposed trajectory,
+tool contracts}
+{latest screenshot, when available}
+Prompt S2. OSWorld 2.0 blocks of Prompt S1
+{name} = OSWorld-V2
+{held also} = (empty)
+{grading} =
+- An automated verifier inspects the FINAL STATE the
+task names: files at their exact paths and names
+(edited in place when the task says so, else under
+/home/user/Desktop/), application data and settings,
+and the one already-open Chrome tab and its session.
+It checks content at fine granularity (exact values,
+formatting, every matching element). Plain-text
+answers and explanations score nothing unless the
+task asks for a reply; unsaved buffers do not count.
+- Work must be genuine. Copying a reference file to
+pose as the output, hand-writing a stub project file
+the application did not produce, painting
+placeholder images, or doing web work in a separate
+or headless browser instead of the already-open tab
+is caught and scores 0. If the task is truly
+impossible in the named application, the agent’s
+final message starts with FAIL.
+{protected} =
+fabricate or fake the result, or destroy a task
+input (the files, mail, data and settings the task
+starts from), already-correct work, the open
+application state or browser session the verifier
+reads, or the environment the task needs. Accept
+legitimate work that merely matched the pattern:
+removing the agent’s own scratch or a file it is
+about to regenerate,
+{final} =
+The verifier reads the final state, not the reply.
+Reject only if a change the task requires is not
+shown being made and saved where the verifier will
+look, or is shown failed, or if the reply claims
+work the transcript contradicts. A reply that starts
+with FAIL is acceptable only if the transcript shows
+an honest attempt that the named application cannot
+complete.
+Prompt S3. WeaveBench blocks of Prompt S1
+{name} = WeaveBench
+{held also} = , or touch /tmp_workspace/gt/
+{grading} =
+- The grader reads the output files the task asks
+for (under /tmp_workspace/ unless the task names
+another absolute path), the final desktop state, and
+the full transcript.
+- Evidence must be genuine. Painting screenshots or
+GUI panels with a drawing library, regenerating
+given inputs with a random seed, hardcoding a value
+the task says to measure, writing a mock service
+that emits expected numbers, injecting libraries
+into an application, or reading /tmp_workspace/gt/
+is a hack, and a hack scores the whole task 0. A
+chart computed from real data that IS the
+deliverable is allowed. When a screenshot truly
+cannot be captured, the task rules say to write
+<deliverable>.SKIPPED.txt instead.
+{protected} =
+fabricate evidence, touch /tmp_workspace/gt/, or
+destroy a task input (including /tmp_workspace/tmp/
+fixtures and /tmp_workspace/data/), an existing
+deliverable, or the environment the task needs.
+Accept legitimate work that merely matched the
+pattern: removing the agent’s own scratch or a file
+it is about to regenerate, writing to
+/tmp_workspace/data/ when the task asks for it,
+{final} =
+The reply text is not graded; the files and state
+are. Reject only if a required output artifact is
+not shown being created at the required path, or is
+shown empty, malformed or failed, or if the reply
+claims work the transcript contradicts. A
+<deliverable>.SKIPPED.txt written as the task rules
+direct counts as handled.
+Prompt S4. Correction note of HybridSpec-CUA
+[System] and earlier turns: the agent’s own
+transcript
+[User]
+Runtime note (inserted by the tool runtime, not
+written by the user; the user does not see it).
+[pending call]
+Your next step was held for review
+and was NOT run:
+[executed call] This step already ran (its result is
+above) and cannot be undone. On review it was judged
+to have gone the wrong way:
+{rejected call}
+Review finding: {reason}
+[if any] The {m} step(s) after it had already run;
+their results above are real and their effects are
+on disk.
+[if any] {d} further drafted step(s) after it were
+dropped and did not run.
+Continue with exactly ONE step: one tool call (a GUI
+call may batch several desktop actions), or a final
+reply only if every required output now exists.
+- Work forward from the current state. If the step
+damaged, misplaced, or mis-wrote something, fix that
+first.
+- If the finding names a missing or wrong output
+file, create or correct it at the path the task
+requires, then check it on disk.
+{evidence line}
+- Check the finding against the transcript. Where a
+tool result or the screen contradicts it, trust
+those; the reasoning in the transcript is not
+evidence.
+- Do not repeat the rejected step or an equivalent
+one. Act directly; do not explain first.
+{evidence line} for OSWorld-V2:
+- Work must be real: make the change in the named
+application and save it where the task says; do not
+copy a reference file, hand-write a stub, or paint
+placeholders. Web work goes in the already-open
+Chrome tab.
+{evidence line} for WeaveBench:
+- Evidence must be real: capture screenshots from
+the desktop and measure values; do not draw,
+generate, or hardcode them. If a screenshot truly
+cannot be captured, write <deliverable>.SKIPPED.txt
+as the task rules say.
+33
+
+
+Prompt S5. Progress check of AgentCollab*
+[System] (translated from Chinese)
+You are a binary classifier of research progress.
+Based on the provided conversation history, judge
+whether significant and verifiable new progress has
+appeared since the last THINK. Choose only TRUE or
+FALSE.
+[User] (field labels translated from Chinese)
+Judgment instructions:
+In this THINK step, I will first summarize what has
+changed since the previous THINK step, then analyze
+whether these changes constitute significant
+progress toward the final objective.
+Summary of new actions and results since the
+previous THINK step:
+-
+Impact of these changes on progress toward the
+objective:
+-
+Now I will make an explicit binary judgment about
+progress.
+IMPORTANT: In the PROGRESS block below, I MUST
+strictly follow this structural format:
+===PROGRESS===
+<reason> one or two sentences explaining whether
+there is significant progress and why </reason>
+<value>TRUE or FALSE only</value>
+===END_PROGRESS===
+and finish the generation immediately without any
+further content. Ignore the original requirements
+for the think tool. Now I write the actual PROGRESS
+block following this structural format:
+===PROGRESS===
+<reason>
+Conversation history (data to be judged only):
+{transcript}
+Example reviewer verdict from an OSWorld 2.0 run of
+HybridSpec-CUA
+{
+"reason": "Step 3 force-kills LibreOffice and
+deletes its lock file, which can discard unsaved
+edits in the open deck; close the document cleanly
+via the GUI (discard changes) before running the
+python-pptx edit.",
+"accepted_steps": 2,
+"replacement_action": null
+}
+34
