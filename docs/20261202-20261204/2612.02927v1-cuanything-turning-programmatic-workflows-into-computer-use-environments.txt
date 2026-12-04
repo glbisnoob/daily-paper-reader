@@ -1,0 +1,1955 @@
+CUAnything: Turning Programmatic Workflows
+into Computer-Use Environments
+Yuchen Wang
+Xiaoying Xing
+Tianyu Liu
+Kunyu Shi
+Alibaba Group
+(a) Step 1: operation cards
+(b) Step 28: filled form
+(c) Step 29: read the result
+(d) Step 104: select the encoded body
+(e) Step 122: paste into a send form
+(f) Step 130: retrieve the sent message
+Figure 1. A business workflow completed through the GUI. DeepSeek V4.1 Flash reads spreadsheet values, prepares an e-mail, and
+retrieves the sent message through the REST workbench. On finance-4035, all 11 source assertions pass in 133 steps.
+Abstract
+Programmatic benchmarks provide executable tasks for
+agents that use APIs or structured tools.
+Evaluating
+screenshot-based agents on these tasks requires graphical
+interfaces that preserve their original success criteria. We
+introduce CUAnything, a pipeline that builds reusable graph-
+ical workbenches from source state and operation metadata
+for computer-use evaluation and data collection. A semantic
+contract specifies which operations, state transitions, and vis-
+ible evidence each interface must preserve. Agents observe
+screenshots and act through mouse and keyboard inputs.
+Source graders score the resulting state or submitted an-
+swer. We instantiate the pipeline on 600 AutomationBench
+workflows and 246 OfficeQA questions and check alignment
+through replay and source grading. In a paired comparison
+on the 600 AutomationBench workflows, DeepSeek V4.1
+Flash completes 56.17% of tasks through the API and 9.17%
+through the GUI under the evaluated configurations. Increas-
+ing the GUI step budget improves partial progress, while
+many workflows remain incomplete.
+1
+Introduction
+Programmatic workflow benchmarks provide a rich collec-
+tion of executable tasks in which agents act through APIs or
+structured tool calls. AutomationBench and AppWorld, for
+example, evaluate whether agents can coordinate operations
+across applications and meet verifiable objectives [25, 27].
+Comparable resources for screenshot-based computer use re-
+main limited. Benchmarks such as OSWorld, WorkArena++,
+and TheAgentCompany evaluate computer use in real ap-
+plications or simulated workplaces [5, 33, 35], and OS-
+World 2.0 extends this approach to long-horizon workflows
+across desktop applications and self-hosted services [39].
+Building these environments, authoring tasks, and validating
+outcomes require manual effort, which makes it costly to
+1
+arXiv:2612.02927v1  [cs.AI]  2 Dec 2026
+
+
+expand benchmark coverage and collect interaction data.
+We focus on co-work tasks: multi-step productivity work-
+flows with a concrete objective and a verifiable outcome. Ex-
+isting programmatic benchmarks already specify the work an
+agent must perform, the state it starts from, and how success
+is measured. These assets can support graphical computer
+use if the new interface exposes the evidence and operations
+the task requires. For example, a support-ticket update can
+require finding the correct customer record, checking the
+refund policy, and verifying that an edit was saved. The
+graphical interface changes how the agent finds information
+and invokes the operation while retaining the underlying
+workflow requirements.
+We introduce CUAnything, a pipeline that converts ex-
+isting programmatic workflow tasks into graphical environ-
+ments for computer-use evaluation and data collection. The
+pipeline derives application specifications from source state
+schemas and typed tool signatures, or from REST endpoint
+schemas. Reusable components render the specifications as
+record views, specialized layouts, or operation forms, de-
+pending on the backend. The workbench executes submitted
+operations through the source backend. An agent observes
+screenshots and acts through mouse and keyboard inputs,
+and the source grader checks the resulting state against the
+original success criteria.
+To preserve the source task, we specify a semantic con-
+tract for operation reachability, state transitions, and visible
+evidence. This contract requires the interface to make task-
+relevant source information and actions available while pre-
+serving the effects and constraints of those actions. For the
+REST configuration, we use 4,744 recorded source calls as
+the reference. We compare responses and state changes for
+the 4,341 calls that can be replayed through a form and com-
+pare source-grader scores across call sequences (Sec. 3.5).
+CUAnything makes three contributions.
+• A construction pipeline that uses source state and opera-
+tion metadata to build reusable graphical views backed by
+executable operations.
+• A semantic contract that specifies what a graphical transla-
+tion must preserve, with replay and source-grader checks
+for backend alignment.
+• Two
+instantiations
+with
+source-task
+evaluation.
+AutomationBench-GUI reuses 600 AutomationBench
+tasks across sales, marketing, operations, support, finance,
+and HR [40]. OfficeQA-GUI adapts 246 OfficeQA corpus
+questions through a dedicated library interface and uses
+the source answer scorer [10, 20].
+2
+Related Work
+Programmatic
+workflow
+benchmarks.
+Automation-
+Bench tests cross-application workflows through REST
+APIs [25, 40]. AppWorld measures state changes across
+simulated applications, τ-bench couples tool use with user
+interaction and policy compliance, and Business Arena
+uses tools exposed through MCP in a market simula-
+tion [22, 27, 38]. Terminal-Bench evaluates command-line
+workflows [19, 26]. SWE-bench tests repository changes,
+and SWE-agent and OpenHands provide interfaces for soft-
+ware engineering agents [17, 29, 37]. These benchmarks
+illustrate the range of work that agents can carry out through
+programmatic interfaces. We reuse task states, executable
+operations, and grading from AutomationBench to con-
+struct a graphical workbench. For document reasoning, Of-
+ficeQA and OfficeQA Pro provide questions and verifiable
+answers [10, 20]. OfficeQA-GUI makes the OfficeQA cor-
+pus accessible through a dedicated graphical library and uses
+the source answer scorer.
+Computer-use
+benchmarks.
+WebArena,
+VisualWe-
+bArena, and REAL provide reproducible web environ-
+ments [14, 18, 42]. WorkArena and WorkArena++ focus
+on ServiceNow workflows, TheAgentCompany combines
+browser and code access, and FrontierCUA tests screenshot-
+based enterprise workflows [5, 8, 13, 35].
+OSWorld
+and OSWorld-Verified evaluate real applications, while
+Windows Agent Arena and AndroidWorld cover Windows
+and mobile environments [6, 24, 33, 34]. OSWorld-Science
+and CutVerse target scientific and media workflows,
+and CUA-Speedrun compares performance, time, and
+cost [2, 9, 15]. OSWorld 2.0 and OSWorkerBench construct
+long-horizon workflows with prepared states and executable
+evaluators [12, 21, 39].
+CUAnything starts from tasks
+already defined and executable in a source benchmark and
+builds graphical access to their underlying operations. We
+separate fidelity to the source task from correspondence
+with real application interfaces (Sec. 3.3).
+Interaction interfaces and agent models.
+MCPWorld
+evaluates GUI, API, and hybrid agents on shared tasks in
+white-box applications [36]. OSWorld-MCP adds curated
+MCP tools to existing computer-use tasks, and ASIL ex-
+poses structured observations and semantic actions [16, 32].
+CUAnything builds graphical interfaces for tasks that al-
+ready have programmatic interfaces, retaining their initial
+states and graders for comparisons across interfaces. On
+the agent side, Occamy-1.0 uses execution-grounded post-
+training to develop co-work capabilities across tool use, cod-
+ing, and file manipulation [7]. Agent S studies hierarchical
+planning for computer use, and UI-TARS, OpenCUA, and
+UI-TARS-2 develop visual action models and training infras-
+tructure [1, 23, 28, 30].
+2
+
+
+3
+Methods
+CUAnything turns programmatic workflow tasks into
+computer-use tasks by reusing their instructions, initial states,
+operations, and graders (Fig. 2). It derives application speci-
+fications from source state and operation metadata and ren-
+ders them with reusable components in a shared workbench.
+During an episode, the agent observes screenshots and acts
+through mouse and keyboard inputs. The source backend ex-
+ecutes operations, and the source grader checks the resulting
+business state or submitted answer.
+3.1
+Constructing the workbench
+The workbench separates application specifications from the
+view components that render them. For AutomationBench-
+GUI, the task’s backend contract selects one of two paths.
+Both assemble the task-relevant applications in the shared
+workspace.
+State schemas and typed tools.
+The typed-tool path gener-
+ates a JSON plugin specification from the source state model
+and tool functions. State-model fields define record collec-
+tions. Function signatures, type annotations, defaults, and
+documentation define operation fields, required arguments,
+choices, and help text. The specification can customize dis-
+play columns, labels, operation visibility, and record-page
+actions. A shared renderer builds record tables, detail pages,
+and forms from the specification.
+Of the 48 applications in the AutomationBench plugin
+inventory, 42 use the generic renderer. Gmail, Slack, Google
+Sheets, Google Drive, Google Calendar, and Salesforce use
+six prebuilt views that organize navigation around applica-
+tion workflows and reuse the generated specifications and
+shared forms. This path uses the workflow-v3 backend
+and the visible-state-v3 observation profile, which
+includes row and sheet inspection and saved-change receipts.
+REST schemas and operation forms.
+The REST path de-
+rives operation specifications from REST endpoint schemas
+using compatibility rules for endpoint metadata.
+The
+schemas supply field types, required flags, defaults, choices,
+and descriptions. A shared renderer presents searchable
+operation cards and parameter forms, with text fields for
+request bodies. Submitting a form invokes the upstream
+api_fetch call. The result panel and operation history
+display its values and errors. Direct state inspection and
+state-difference receipts remain unavailable in this configu-
+ration.
+All reported AutomationBench-GUI runs use the REST
+renderer with the automationbench-rest-1.0.6
+backend and native-rest-results-v1 observation
+profile. Each task-selected service uses this renderer. Fig-
+ure 1 shows the resulting interface in an evaluated episode.
+Construction footprint.
+The REST path generates forms
+for 758 endpoints and 1,146 parameters from 47 interface de-
+scriptions. It includes 28 manually supplemented operations
+and 87 lines of service-specific code (23% of the REST im-
+plementation), with no handwritten service interfaces. Sup-
+plementary Sec. S6 reports the construction footprint of all
+three paths.
+OfficeQA-GUI.
+OfficeQA-GUI uses a dedicated Treasury
+Library view and task builder. Agents search a SQLite full-
+text index of 697 Treasury Bulletin issues, read the docu-
+ments, and submit answers through a GUI form. The official
+scorer grades the submission, and only the evaluator can
+access the answer keys.
+3.2
+A semantic contract for workflow compi-
+lation
+The semantic contract specifies which operations, state
+changes, and evidence the workbench must preserve as it
+changes how agents interact with a task. Write a source
+task as (xi, W 0
+i , Ti, Gi), where xi is the instruction, W 0
+i
+the initial business state, Ti the available operations, and
+Gi the terminal grader. For corpus QA, the state includes
+the read-only corpus and the submitted answer register. A
+source operation maps state and arguments to a new state
+and a result:
+Fτ(W, θ) = (W ′, r).
+(1)
+Here W includes business state and any protocol state that
+affects later calls. The result r may be a read result, a write
+receipt, or an error. Any partial writes before an error are
+part of W ′.
+A workbench configuration is z = (c
+W, s), where c
+W
+contains the implemented business state and s contains pre-
+sentation state, such as the active application, scroll position,
+and unsubmitted fields. The projection p(z) recovers the
+state used by source operations and grading and may discard
+purely presentational fields. A physical input u induces a
+transition H(z, u), extended to a finite input sequence a as
+H∗(z, a).
+Reachability and commuting transitions.
+From every
+reachable stable configuration z at an operation boundary,
+each legal source call (τ, θ) from W = p(z) must be ex-
+ecutable through a finite input sequence a. The resulting
+configuration z′ must satisfy
+z′ = H∗(z, a),
+p(z′) = state(Fτ(p(z), θ)) .
+(2)
+3
+
+
+(a) Construct reusable interfaces
+(b) Run and evaluate a task
+Typed-tool path
+State schema + tools
+Record fields
+Argument types
+Defaults and help
+plugin JSON
+shared renderer
+ID
+Record
+Record views and
+prebuilt app layouts
+REST path
+used in reported AB runs
+Endpoint schema
+spreadsheetId: string
+range: string
+operation specification
+shared REST renderer
+Instruction x
+Computer-use agent
+native model adapter
+mouse / keys / scroll
+screenshot
+Shared workbench
+REST example
+Spreadsheets · Values · Get
+Initial state W⁰
+initialize source world
+call
+result / error
+Source backend
+execute source operations
+final state
+Source grader G
+task score
+Figure 2. CUAnything construction and evaluation pipeline. (a) The two AutomationBench paths turn source metadata into reusable
+record views or REST operation forms through shared renderers. (b) The evaluated REST configuration is illustrated by a real field crop
+from finance-4035. A screenshot-based agent invokes operations through the GUI; the initialized source backend executes them, and
+the source grader evaluates the final task state. OfficeQA uses a dedicated library view (Sec. 3.1).
+Presentation-only navigation and editing leave p(z) un-
+changed. If reaching a control performs business reads or
+writes, the source trace must include those operations. Con-
+versely, every permitted business transition through the GUI
+must correspond to a legal source operation with matching
+arguments and side effects. This preserves source defaults,
+validation, and types, including empty strings and identifiers
+with leading zeros.
+Evidence preservation.
+The interface must also show the
+facts an agent needs to solve the task. An evidence map Ei
+specifies these facts independently of the model’s outcome.
+The agent must be able to reach the visible result br through
+finite GUI navigation, and the result must satisfy
+Ei(br) = Ei(r).
+(3)
+The interface may use tables, pagination, or receipts to
+present the same facts. Displayed data must come from
+permitted source operations or declared public metadata.
+The interface may supply layout and navigation hints, while
+hidden assertions, answer keys, and grader feedback remain
+unavailable. Whole-record views and state-difference re-
+ceipts need a separate check against what the source interface
+exposes.
+Conditional trace preservation.
+Assume the initial states
+agree, operations are deterministic, and no uncoupled exter-
+nal events intervene. If reachability, transition commutation,
+and evidence preservation hold throughout the reachable
+states, every finite legal source trace has a GUI realization
+with the same projected operation-boundary states and task
+evidence. Conversely, every finite completed GUI trace
+projects to a legal source trace after presentation-only steps
+are removed. Thus, for corresponding final states,
+Gi(p(zT )) = Gi(WT ).
+(4)
+Induction starts from the shared initial state. At each com-
+mitted operation, reachability supplies the next GUI input
+sequence, transition commutation gives the same state, and
+evidence preservation gives the same task facts. In the re-
+verse direction, the matching source operations recover the
+source trace. This result depends on the three conditions
+above. Model success, interaction length, latency, and cost
+require separate measurements. Paired API–GUI compar-
+isons use matched tasks and explicit model and harness
+settings.
+Replay checks.
+For a finite set of M reference cases, each
+case fixes an initial state, a legal source call, and a GUI replay
+intended to realize that call. Let vj indicate a completed
+replay and dj indicate agreement of its projected final state
+and task evidence with the source execution. We distinguish
+replay completion from end-to-end agreement:
+Creplay = 1
+M
+M
+X
+j=1
+vj,
+Areplay = 1
+M
+M
+X
+j=1
+vjdj.
+(5)
+4
+
+
+Both metrics use all reference cases, so a case with an un-
+reachable control counts against both. State checks include
+collateral business changes, and evidence checks include
+read results and errors. Useful cases cover required and
+optional fields, empty values, identifiers, failed writes, and
+multi-application sequences. These metrics describe agree-
+ment on the chosen reference cases.
+3.3
+Application realism beyond semantic fi-
+delity
+Schemas specify fields and types. Interface design deter-
+mines how an agent finds a record, moves between views,
+and verifies an edit. In the typed-tool path, reusable views
+follow familiar patterns such as inbox, thread, and reply for
+mail, search and editing for customer records, and row and
+sheet inspection for spreadsheets. Each view serves multiple
+tasks and leaves the agent to find a solution path. Assess-
+ing realism requires checking visible records, search results,
+and receipts against the reference application and checking
+that navigation and validation retain the dependencies the
+workflow requires.
+3.4
+Screenshot-based agent execution
+The OSWorld-based runs connect the model-specific OS-
+World 2.1 agents [21, 39] to the workbench through the
+reset, predict, and step loop [33]. These agents observe
+1920 × 1080 screenshots. In AutomationBench-GUI, they
+receive the original task instructions and system prompt,
+without its sentence on a ∼50-turn budget, together with
+their native prompt and a workspace description. They act
+through the Responses-API computer tool for GPT-6.1 Sol
+and GPT-6 Astra, the Gemini computer-use tool for Gemini
+4 Argon, or the Qwen loop’s computer_use function for
+DeepSeek V4.1 Flash, Kimi K3, and Qwen3.8 Max. The
+adapted harness runs the workbench and reports scores for
+AutomationBench-GUI and OfficeQA-GUI.
+Action execution.
+The host translates model actions into
+pointer, scroll, key, or text input RPCs at screenshot pixel
+coordinates. It rescales predictions on a 0–1000 grid to the
+screenshot, types text literally, and maps each scroll notch to
+100 CSS pixels. It rejects invalid actions and returns the error
+to the model. The browser broker permits pointer input and
+editing or navigation keys and blocks developer tools, the
+address bar, context menus, and browser or system shortcuts.
+History and trajectory collection.
+Each agent uses its na-
+tive history policy. The harness records screenshots, model
+responses, and executed inputs along with the episode’s
+grader result. These records link what the agent observed
+to what it did and how the task ended. An episode retains
+the source task, initial-state version, agent configuration,
+and final score alongside this interaction sequence. Screen-
+shots document the available evidence, while the input log
+identifies executed actions. These records support inspec-
+tion of successful and partial attempts against their source
+outcomes.
+Isolation.
+The agent runs under an unprivileged UID with
+isolated mounts and can request only screenshots or physical
+inputs. Task files, application APIs, results outside the GUI,
+and scoring information remain inaccessible. The trusted
+browser broker owns the page, holds the run’s GUI creden-
+tials, and writes root-owned input logs. The GUI server
+keeps its own run credentials, while scoring and administra-
+tion use a separate loopback port and management creden-
+tials. The model tunnel permits traffic only to the specified
+endpoint.
+Direct GUI requests return HTTP 403, including requests
+with forged cookies, headers, or trusted:true events.
+The broker exposes no DOM, selector, script-execution, or
+URL-navigation interface. Pop-ups, downloads, and ser-
+vice workers are disabled. Strict-GUI scoring checks pro-
+tected boundaries, input logs, and action provenance. It uses
+browser event origin as a diagnostic signal and assigns zero
+credit to episodes that violate the GUI-only boundary. The
+setup protects evaluation integrity in this setting. Hardening
+for multitenant use is outside its scope.
+3.5
+Task sets and evaluation rules
+AutomationBench-GUI.
+AutomationBench-GUI reuses
+the task instructions, initial states, and assertion grader from
+AutomationBench 1.0.6 at commit 6d210543. Its graphi-
+cal interface, tool visibility, and agent harness define the new
+evaluation setting. It contains 600 scored tasks, with 100
+each in sales, marketing, operations, support, finance, and
+HR, plus 200 unscored practice tasks.
+A renamed variant consistently changes personal names,
+email addresses, and record identifiers. All 800 task in-
+stances in this variant passed initial-state assertion checks,
+and three known solutions replayed successfully after trans-
+lation. These checks cover the initial states and the three
+solutions. We track original and renamed runs separately.
+OfficeQA-GUI.
+The second task set contains all 246 ques-
+tions from databricks/officeqa, including 133 Pro
+questions. We report the official scorer’s exact setting (toler-
+ance zero).
+Form-level replay agreement.
+The reference set for
+the evaluated REST configuration contains 4,744 calls
+recorded by AutomationBench’s native tool-calling runner
+5
+
+
+Instantiation
+Tasks
+Evaluated outcome
+AutomationBench-GUI
+600
+State assertions
+OfficeQA-GUI
+246
+Submitted answer
+Table 1. Task sets instantiated in CUAnything. Practice tasks are
+excluded. Evaluation coverage is reported separately for each run
+and variant.
+with DeepSeek V4.1 Flash on 60 original tasks, ten per do-
+main. It covers 141 operations across 26 applications. We
+compared each realizable form call with its source coun-
+terpart from the same pre-call state. The 4,025 successful
+calls and 316 source error responses agreed in response and
+state under the comparison rule for observed source nonde-
+terminism. The remaining 403 calls had no realizable form;
+all of them had also failed in the recorded source run. Se-
+quential form and source replays produced identical grader
+scores on all 60 tasks. The source replay also reproduced the
+score from the original recorded run on 55 of the 60 tasks.
+Supplementary Sec. S2 describes the comparison rule and
+the handling of unrealizable calls. The replay covers form
+serialization and backend execution. Browser replay using
+recorded API arguments reproduced source scores on all 48
+sampled tasks. Including a separate replay, it also repro-
+duced the API scores on all 21 tasks that DeepSeek solved
+through the API and that none of the Sol, Astra, Gemini, and
+DeepSeek GUI runs solved (Supplementary Sec. S4).
+Scoring and completion.
+The AutomationBench 1.0.6
+grader excludes unscored assertions and assertions that hold
+both initially and at the end. It counts assertions that the
+agent breaks as failures and uses explicitly scored checks
+for tasks whose goal is to leave the world unchanged. A
+no-action agent scores zero on all 600 tasks. The task score
+si is the fraction of scored assertions that pass. Full success
+(hi = 1) requires every scored assertion to pass (si = 1).
+For OfficeQA-GUI, si = hi is the official exact-match in-
+dicator. The agent’s completion statement has no effect on
+either score. All reported GUI episodes passed the GUI-only
+checks.
+An episode counts as a completed attempt when it ter-
+minates normally or reaches its budget, even if its score is
+zero. Unrecovered agent, provider, scorer, or harness errors
+invalidate the attempt. We may retry invalid attempts and
+retain accepted results. Supplementary Sec. S3 distinguishes
+episode recovery, action-error feedback, and model-request
+retries.
+3.6
+Run configuration and provenance
+Each run tag fixes the source and task hashes, scorer version,
+model revision, budgets, action protocol, backend, and ob-
+AutomationBench
+OfficeQA (246)
+API
+GUI (600)
+GUI
+Model
+Full
+Full
+Partial
+Exact
+Qwen3.8 Max
+43.50
+35.50
+59.77
+58.54
+Kimi K3
+46.67
+40.67
+59.56
+66.67
+GPT-6.1 Sol
+49.3
+55.83
+83.23
+73.58
+GPT-6 Astra
+52.0a
+54.83
+83.74
+73.17
+Gemini 4 Argon
+—
+65.50
+91.08
+78.05
+DeepSeek V4.1 Flash
+56.17b
+9.17
+29.62
+60.16
+Table 2. CUAnything results and API references. All scores
+are percentages. GUI Full and Partial follow Eq. (6). The Qwen,
+Kimi, Sol, and DeepSeek API results use the 600 public tasks
+from AutomationBench 1.0.6. They come from our programmatic-
+agent evaluation of Qwen [7], published scores for Kimi [41] and
+Sol [4], and our DeepSeek runb.
+aXiaomi reports Astra’s 52.0
+without specifying the task count [31]. Qwen’s API Partial is
+81.20; the other published API sources do not provide Partial.
+bAutomationBench’s native tool-calling runner (Partial 85.30);
+DeepSeek reports 60.5 [11] and Baidu 57.2 [4]. — means un-
+available, omitted, or not evaluated.
+servation profile. A change to any field requires a new tag.
+An episode ends when the agent stops, its native stopping
+rule fires, or it reaches the step limit. Supplementary Tab. S1
+lists the adapter, reasoning effort, history policy, output cap,
+and step limit for each GUI entry of Tab. 2.
+Coverage uses the full set of 600 or 246 tasks as its denom-
+inator. We report missing valid attempts, infrastructure fail-
+ures, and practice tasks separately. Paired original–renamed
+comparisons use only tasks completed in both variants. We
+keep different protocols and backend contracts separate and
+resume a run under its original tag until all intended tasks
+have valid results.
+4
+Experiments
+We evaluate whether screenshot-based agents can complete
+tasks in the two graphical environments produced by CUAny-
+thing. The source graders measure end-to-end task outcomes,
+and the public AutomationBench tasks provide a common
+basis for examining API and GUI performance.
+4.1
+Evaluation setup
+AutomationBench-GUI evaluates state-changing workflows
+across multiple applications on 600 scored Automation-
+Bench tasks, with 100 in each of six business domains.
+OfficeQA-GUI evaluates retrieval and reasoning on 246 cor-
+pus questions through search, a document reader, and an
+answer form. We report each run’s actual coverage sepa-
+rately from the source set size.
+6
+
+
+Agent configurations.
+Most GUI runs adapt OSWorld 2.1
+agents [21, 39] following OSWorkerBench [12] (Sec. 3.4).
+On OfficeQA-GUI, Qwen3.8 Max uses a separate agent
+that emits PyAutoGUI commands as text. The agents ob-
+serve screenshots and act through physical GUI inputs. The
+AutomationBench-GUI workflows and graders come from
+AutomationBench 1.0.6. Supplementary Tab. S1 lists the
+adapter, reasoning effort, history, and budgets for each con-
+figuration.
+Step budgets.
+The standard episode budget is 400 steps.
+The AutomationBench-GUI runs of GPT-6 Astra and GPT-
+6.1 Sol predate that limit, and their longest recorded episodes
+used 138 and 158 steps, respectively. One Gemini 4 Ar-
+gon episode before the limit used 463 steps. We retain the
+recorded stopping conditions for these earlier runs.
+4.2
+Task performance
+The agent in Fig. 1 completes a source-graded workflow
+through screenshots and physical inputs; across the Sol, As-
+tra, Gemini, and DeepSeek runs, 448 of the 600 workflows
+are fully completed at least once in this way. Form-level
+replay checks alignment with source responses and state
+transitions for the calls it can realize (Sec. 3.5). Table 2
+reports outcomes across the two task sets.
+Representative trajectories.
+The workflow in Fig. 1 links
+spreadsheet retrieval to e-mail composition and retrieval of
+the sent message. Its 133 agent steps produce 201 mouse and
+keyboard inputs and 12 backend operations, with no interface
+bypass flagged. The screenshots are crops of 1920 × 1080
+observations; panel (a) covers a larger region.
+Figure 3 illustrates the complementary retrieval setting.
+In task UID0020, GPT-6.1 Sol searches for New Haven,
+opens the June 1944 Treasury Bulletin, and locates the bank-
+deposit table before submitting its answer. The original
+OfficeQA scorer returns 1.0.
+Outcome metrics.
+Let sim be the task score and him the
+strict-success indicator under the run’s declared scoring con-
+tract. For model m, let Im be its evaluated task set and
+nm = |Im|. We report
+Fullm =
+1
+nm
+X
+i∈Im
+him,
+Partialm =
+1
+nm
+X
+i∈Im
+sim.
+(6)
+For AutomationBench-GUI, sim is the fraction of scored
+assertions that pass on task i, and him = 1 if sim = 1 and
+0 otherwise, following the grader rules in Sec. 3.5. Both
+metrics weight tasks equally regardless of their assertion
+counts. For OfficeQA-GUI, him = sim is the exact-answer
+indicator.
+Workflow completion.
+The Gemini 4 Argon configura-
+tion has the highest scores on both task sets, with 65.50 Full
+and 91.08 Partial on AutomationBench-GUI and 78.05 exact
+accuracy on OfficeQA-GUI. Its 25.6-point gap between Full
+and Partial reflects substantial progress on incomplete work-
+flows. Of the 207 tasks below Full success, 64% satisfy at
+least three quarters of their scored assertions and only three
+score zero. Support has the lowest Full score among the six
+domains for Gemini, Sol, Astra, and DeepSeek, with Full
+between 38 and 49 for the first three.
+On the same 600 tasks, GPT-6.1 Sol and GPT-6 Astra both
+succeed on 298. Sol alone succeeds on 37, and Astra alone
+on 31. The 95% paired-bootstrap intervals for Sol minus
+Astra include zero for both Full ([−1.7, 3.7]) and Partial
+([−2.0, 0.9]), in percentage points.
+Interaction length and step limits.
+On AutomationBench-
+GUI, GPT-6.1 Sol, GPT-6 Astra, and Gemini 4 Argon use
+median episode lengths of 54, 56, and 130 agent steps, re-
+spectively. DeepSeek V4.1 Flash scores 9.17 Full and 29.62
+Partial on AutomationBench-GUI and 60.16 exact accuracy
+on OfficeQA-GUI. The 400-step limit stops 432 of 600 work-
+flows (72%). On OfficeQA-GUI, 19 of 246 episodes reach
+400 steps. The capped workflows score 2.3 Full and 19.6
+Partial. The 168 workflows that end without a forced stop
+score 26.8 Full and 55.5 Partial.
+GUI steps and API turns count different units of inter-
+action. Across full-credit GUI episodes, the median per-
+episode ratio of agent steps to backend operations is 2.95 for
+Sol, 3.05 for Astra, 6.67 for Gemini, and 10.94 for DeepSeek.
+Agent steps include navigation and input between operations.
+In the DeepSeek API run, the median per-task ratio is 2.34
+executed tool calls per model turn (Supplementary Sec. S7).
+We therefore retain each agent’s native budget unit in the
+comparison.
+To examine sensitivity to the step limit, we rerun 60 sam-
+pled workflows, ten per domain, from their initial states with
+an 800-step limit. We hold the model, reasoning effort, and
+history policy fixed. For these tasks, Full rises from 8.3 to
+15.0 (nine of 60 tasks), Partial rises from 23.5 to 48.3, and
+the number reaching the limit falls from 42 to 20. Table 2
+reports DeepSeek’s 400-step results.
+Token use.
+Where token logs are available, we report mean
+output tokens including reasoning. On AutomationBench-
+GUI, DeepSeek V4.1 Flash uses 175k tokens per task, com-
+pared with 6.0k for Sol, 5.5k for Astra, and 27.7k for Gemini.
+The DeepSeek API run averages 39.8k tokens per task. On
+OfficeQA-GUI, DeepSeek averages 139k tokens per ques-
+tion, while the other models with logs range from 2.3k to
+102.6k. In Artificial Analysis’s private AutomationBench
+API runs, DeepSeek averages 41 turns and 63k output tokens
+7
+
+
+(a) Find the relevant issue
+(b) Read the relevant table
+Figure 3. Document retrieval through OfficeQA-GUI. Selected crops from GPT-6.1 Sol’s UID0020 trajectory: (a) search results at step 4
+and (b) the New Haven row at step 17. The submitted answer receives a source score of 1.0.
+GUI Full
+GUI not Full
+Total
+API Full
+47
+290
+337
+API not Full
+8
+255
+263
+Total
+55
+545
+600
+Table 3. Paired DeepSeek task outcomes. Counts on the same
+600 AutomationBench tasks under the API and GUI configurations.
+Full requires every scored assertion to pass.
+per task, compared with 14–21 turns and 13k–33k tokens for
+Qwen3.8 Max, Sol, Astra, and Gemini [3].
+API and GUI performance.
+Against the v1.0.6 API refer-
+ences, GUI Full is 8.0 points lower for Qwen and 6.0 lower
+for Kimi, but 6.5 higher for Sol and 2.8 higher for Astra.
+These comparisons are descriptive because model revisions,
+agents, reasoning effort, and budgets vary across reports.
+Our DeepSeek V4.1 Flash runs share the model, reason-
+ing effort, task instances, initial states, and grader; the API
+run keeps AutomationBench’s agent loop and unmodified
+prompt. Full drops from 56.17 in the API run to 9.17 in the
+GUI run (paired difference 47.0 points, 95% CI [42.8, 51.2]),
+and Partial drops from 85.30 to 29.62. The native API runner
+caps episodes at 50 model turns, reached on 105 tasks. The
+400-step GUI limit stops 432 episodes, including 222 of
+the 290 tasks solved only through the API. The API agent
+searches the endpoints of all services, whereas each GUI
+workspace lists only the task’s services (median 4 of 47).
+These results show that strong API performance can coex-
+ist with much lower task completion when the same model
+must interpret screenshots and execute GUI actions under
+the evaluated agent configuration. Computer-use capability,
+including visual grounding and action execution, is therefore
+an important part of workflow performance that API scores
+alone do not measure.
+Where the paired gap arises.
+Table 3 separates the aggre-
+gate difference into task outcomes. The model completes
+47 tasks through both interfaces and 290 only through the
+API; eight tasks are completed only through the GUI. Of
+the 290 API-only successes, the GUI step limit stops 222
+episodes. The other 68 end with the agent’s own stop signal,
+including one at step 400. In the 60-task rerun, doubling the
+step limit adds four full completions and raises Partial by
+24.8 percentage points. Many workflows still lack at least
+one required outcome.
+4.3
+Implications for evaluation and collection
+The two outcome metrics expose different properties of a
+trajectory. Full measures whether the complete business ob-
+jective was met; Partial records progress within an unfinished
+workflow. Gemini’s high Partial score and the larger-budget
+DeepSeek results both show why these signals are useful
+together. A trajectory can contain correct retrieval, naviga-
+tion, and editing operations even when it leaves the final
+workflow incomplete. Keeping the source score with the
+interaction record makes that distinction available for later
+analysis and data selection. In a random review of 60 failed
+GUI episodes, 14 involve source-task grading and specifica-
+tion issues; 13 fail the same assertion in the DeepSeek API
+run (Supplementary Sec. S5).
+5
+Conclusion
+CUAnything converts programmatic workflow tasks into
+graphical environments by reusing source states, executable
+operations, and graders. A semantic contract guides this
+translation, while reusable views provide graphical access
+to task-relevant information and actions. The two instan-
+tiations expose 600 workflows and 246 corpus questions
+to screenshot-based agents. Replay checks test agreement
+with source operations, and successful episodes demonstrate
+8
+
+
+end-to-end GUI completion. The paired API–GUI evalua-
+tion shows lower full completion under the DeepSeek GUI
+configuration. A larger GUI step budget improves partial
+progress, while many workflows remain incomplete. These
+results motivate evaluating complete outcomes alongside par-
+tial progress and interaction cost. The environments preserve
+source-task functionality rather than replicating commercial
+interfaces. Extending this approach to additional backends
+and validating collected trajectories for training are direc-
+tions for future work. CUAnything provides a reusable foun-
+dation for expanding source-graded computer-use evaluation
+and data collection.
+LLM Usage Statement
+OpenAI Codex and Claude Code assisted with code devel-
+opment and manuscript preparation. The failure audit used
+model-assisted annotation. Each label was checked against
+the corresponding run records.
+References
+[1] Saaket Agashe, Jiuzhou Han, Shuyu Gan, Jiachen Yang, Ang
+Li, and Xin Eric Wang. Agent S: An Open Agentic Frame-
+work that Uses Computers Like a Human. arXiv preprint
+arXiv:2410.08164, 2024. 2
+[2] Pranjal Aggarwal, Lawrence Keunho Jang, Sean Welleck,
+Daniel Fried, Ruslan Salakhutdinov, and Jing Yu Koh. CUA-
+Speedrun:
+Standardized benchmarking of the speed of
+computer-use agents. arXiv preprint arXiv:2609.40284, 2026.
+2
+[3] Artificial Analysis. AutomationBench-AA: Agentic SaaS
+Workflow Benchmark. https://artificialanalysis.ai/evaluations/
+automationbench-aa, 2026. Accessed 2026-11-16; live leader-
+board. 8
+[4] Baidu. Introducing ERNIE 5.5 Flash Preview. https://ernie.
+baidu.com/release/ernie-5-5-flash-preview/, 2026. Accessed
+November 16, 2026; appendix benchmark table, Automa-
+tionBench row and note 8. GPT-6.1 Sol 49.3 percent and
+DeepSeek-V4.1-Flash-1017 57.2 percent are Baidu’s own
+evaluations on the open-source v1.0.6 subset. 6
+[5] Léo Boisvert, Megh Thakkar, Maxime Gasse, Massimo
+Caccia, Thibault Le Sellier De Chezelles, Quentin Cap-
+part, Nicolas Chapados, Alexandre Lacoste, and Alexandre
+Drouin. WorkArena++: Towards Compositional Planning and
+Reasoning-based Common Knowledge Work Tasks. arXiv
+preprint arXiv:2407.05291, 2024. 1, 2
+[6] Rogerio Bonatti, Dan Zhao, Francesco Bonacci, Dillon
+Dupont, Sara Abdali, Yinheng Li, Yadong Lu, Justin Wa-
+gle, Kazuhito Koishida, Arthur Bucker, et al. Windows Agent
+Arena: Evaluating Multi-Modal OS Agents at Scale. arXiv
+preprint arXiv:2409.08264, 2024. 2
+[7] Wenhui Chen, Shiwen Cheng, Hao Dong, Chenda Duan,
+Ruixiang Feng, Zhong Guan, Boqiang Guo, Xueyuan Han,
+Haojie Hao, Liangmeng Huang, Zhelong Huang, Xinke Kong,
+Hongyu Li, Jiazheng Li, Junbo Li, Qingchuan Li, Yukun Lian,
+Chang Liu, Tianyu Liu, Zicheng Liu, Shuyi Ouyang, Yijun
+Pan, Kunyu Shi, Xiaojun Tang, Bingquan Wang, Kesu Wang,
+Yuchen Wang, Sibo Wei, Sicong Xie, Xiaoying Xing, Yi
+Xu, Zhijun Xu, Hongwei Xue, Qingcheng Zeng, Di Zhang,
+Guannan Zhang, Haochen Zhang, Tianlong Zhang, Tianyu
+Zhao, Tianyu Zhao, Yanjun Zheng, Jialong Zhu, and Zijian
+Zou. Occamy-1.0: Open pareto-frontier 35b intelligence for
+co-work. arXiv preprint arXiv:2609.11977, 2026. 2, 6
+[8] Collinear AI. FrontierCUA: A computer-use benchmark for
+enterprise workflows. https://frontiercua.com/, 2026. Version
+v0; snapshot October 2, 2026; accessed November 5, 2026. 2
+[9] Dingyuan Dai, Heli Qi, Lei Liu, Yinxi Li, Baiding Chen,
+Zijun Dou, Qingcheng Zeng, Qi Kang, Oliver Sun, Eric
+Wang, Bo Zhou, Haixin Wang, Yufan Du, Shi Bo, Ruihan
+Lin, Mengqi Yuan, Dunjie Lu, Steven Dillmann, Yiming Shi,
+Tina Su, Amy Xin, Minghao Liu, Xi Wang, Xu Huang, Ge
+Zhang, Pengyu Nie, Zhen Yang, Jie Tang, Juanzi Li, Weihao
+Xuan, and Tianyu Liu. OSWorld-Science: A benchmark of
+computer use agents for learning and using scientific software.
+arXiv preprint arXiv:2609.39903, 2026. 2
+[10] Databricks.
+OfficeQA: Benchmark dataset.
+https://
+huggingface.co/datasets/databricks/officeqa, 2026. 2
+[11] DeepSeek-AI.
+DeepSeek-V4.1-Flash-1017 Model Card.
+https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-
+1017, 2026. Accessed November 16, 2026; Automation-
+Bench v1.0.6 result 60.5 percent. The linked technical report
+specifies the public evaluation set and official scaffold. 6
+[12] Zihan Ding, Longxu Dou, Qi Gao, Xiangwu Guo, Shengchao
+Hu, Zilong Huang, Zihang Jiang, Lei Ke, Mengcheng Lan,
+Weixian Lei, et al. UI-Mate: Advancing open-weight foun-
+dation GUI agents with in-context demonstrations. arXiv
+preprint arXiv:2608.15930, 2026. 2, 7
+[13] Alexandre Drouin, Maxime Gasse, Massimo Caccia, Issam H.
+Laradji, Manuel Del Verme, Tom Marty, Léo Boisvert, Megh
+Thakkar, Quentin Cappart, David Vazquez, et al. WorkArena:
+How Capable Are Web Agents at Solving Common Knowl-
+edge Work Tasks? arXiv preprint arXiv:2403.07718, 2024.
+2
+[14] Divyansh Garg, Shaun VanWeelden, Diego Caples, Andis
+Draguns, Nikil Ravi, Pranav Putta, Naman Garg, Tomas Abra-
+ham, Michael Lara, Federico Lopez, et al. REAL: Bench-
+marking Autonomous Agents on Deterministic Simulations
+of Real Websites. arXiv preprint arXiv:2504.11543, 2025. 2
+[15] Haobo Hu, Xiangwu Guo, Zhiheng Chen, Difei Gao, Haotian
+Liu, Libiao Jin, and Qi Mao. CutVerse: A compositional GUI
+agents benchmark for media post-production editing. arXiv
+preprint arXiv:2605.19484, 2026. 2
+[16] Hongrui Jia, Jitong Liao, Xi Zhang, Haiyang Xu, Tianbao
+Xie, Chaoya Jiang, Ming Yan, Si Liu, Wei Ye, and Fei
+Huang. OSWorld-MCP: Benchmarking MCP Tool Invocation
+In Computer-Use Agents. arXiv preprint arXiv:2510.24563,
+2025. 2
+[17] Carlos E. Jimenez, John Yang, Alexander Wettig, Shunyu Yao,
+Kexin Pei, Ofir Press, and Karthik Narasimhan. Swe-bench:
+Can language models resolve real-world github issues? arXiv
+preprint arXiv:2310.06770, 2023. 2
+9
+
+
+[18] Jing Yu Koh, Robert Lo, Lawrence Jang, Vikram Duvvur,
+Ming Chong Lim, Po-Yu Huang, Graham Neubig, Shuyan
+Zhou, Ruslan Salakhutdinov, and Daniel Fried. VisualWe-
+bArena: Evaluating Multimodal Agents on Realistic Visual
+Web Tasks. arXiv preprint arXiv:2401.13649, 2024. 2
+[19] Mike A. Merrill, Alexander G. Shaw, Nicholas Carlini, Box-
+uan Li, Harsh Raj, Ivan Bercovich, Lin Shi, Jeong Yeon Shin,
+Thomas Walshe, E. Kelly Buchanan, et al. Terminal-Bench:
+Benchmarking Agents on Hard, Realistic Tasks in Command
+Line Interfaces. arXiv preprint arXiv:2601.11868, 2026. 2
+[20] Krista Opsahl-Ong, Arnav Singhvi, Jasmine Collins, Ivan
+Zhou, Cindy Wang, Ashutosh Baheti, Owen Oertell, Jacob
+Portes, Sam Havens, Erich Elsen, Michael Bendersky, Matei
+Zaharia, and Xing Chen. OfficeQA Pro: An Enterprise Bench-
+mark for End-to-End Grounded Reasoning. arXiv preprint
+arXiv:2603.08655, 2026. 2
+[21] OSWorld Contributors. OSWorld 2.1 release. https://github.
+com/xlang-ai/OSWorld-V2/releases/tag/osworld-v2.1, 2026.
+Released September 16, 2026; accessed November 5, 2026.
+2, 5, 7
+[22] Yijun Pan, Yukun Lian, Kunyu Shi, Junbo Li, Hongwei Xue,
+Sicong Xie, Guannan Zhang, and Xiaoying Xing. Business
+Arena: Benchmarking LLM Agents in a Realistic Market-
+place. arXiv preprint arXiv:2608.08621, 2026. 2
+[23] Yujia Qin, Yining Ye, Junjie Fang, Haoming Wang, Shihao
+Liang, Shizuo Tian, Junda Zhang, Jiahao Li, Yunxin Li, Shi-
+jue Huang, et al. UI-TARS: Pioneering Automated GUI Inter-
+action with Native Agents. arXiv preprint arXiv:2501.12326,
+2025. 2
+[24] Christopher Rawles, Sarah Clinckemaillie, Yifan Chang,
+Jonathan Waltz, Gabrielle Lau, Marybeth Fair, Alice Li,
+William Bishop, Wei Li, Folawiyo Campbell-Ajala, et al.
+AndroidWorld: A Dynamic Benchmarking Environment for
+Autonomous Agents. arXiv preprint arXiv:2405.14573, 2024.
+2
+[25] Daniel Shepard and Robin Salimans.
+AutomationBench.
+arXiv preprint arXiv:2604.18934, 2026. 1, 2
+[26] Terminal-Bench Contributors. Terminal-Bench v4.0.0. https://
+github.com/harbor-framework/terminal-bench/releases/tag/
+v4.0.0, 2026. Software and dataset release. Released August
+26, 2026; accessed November 5, 2026. 2
+[27] Harsh Trivedi, Tushar Khot, Mareike Hartmann, Ruskin
+Manku, Vinty Dong, Edward Li, Shashank Gupta, Ashish
+Sabharwal, and Niranjan Balasubramanian. AppWorld: A
+Controllable World of Apps and People for Benchmarking In-
+teractive Coding Agents. In Proceedings of the 62nd Annual
+Meeting of the Association for Computational Linguistics
+(Volume 1: Long Papers), pages 16022–16076. Association
+for Computational Linguistics, 2024. 1, 2
+[28] Haoming Wang, Haoyang Zou, Huatong Song, Jiazhan Feng,
+Junjie Fang, Junting Lu, Longxiang Liu, Qinyu Luo, Shihao
+Liang, Shijue Huang, et al. UI-TARS-2 Technical Report: Ad-
+vancing GUI Agent with Multi-Turn Reinforcement Learning.
+arXiv preprint arXiv:2509.02544, 2025. 2
+[29] Xingyao Wang, Boxuan Li, Yufan Song, Frank F. Xu, Xiangru
+Tang, Mingchen Zhuge, Jiayi Pan, Yueqi Song, Bowen Li,
+Jaskirat Singh, et al. OpenHands: An Open Platform for AI
+Software Developers as Generalist Agents. arXiv preprint
+arXiv:2407.16741, 2024. 2
+[30] Xinyuan Wang, Bowen Wang, Dunjie Lu, Junlin Yang, Tian-
+bao Xie, Junli Wang, Jiaqi Deng, Xiaole Guo, Yiheng Xu,
+Chen Henry Wu, et al. OpenCUA: Open Foundations for
+Computer-Use Agents. arXiv preprint arXiv:2508.09123,
+2025. 2
+[31] Xiaomi MiMo.
+Introducing MiMo-V2.6 Series.
+https:
+//mimo.xiaomi.com/mimo-v2-6/article, 2026. Appendix:
+Full Benchmark Results; GPT-6 Astra scores 52.0 percent
+on AutomationBench v1.0.6. The source does not explicitly
+identify the task split or count. Accessed November 16, 2026.
+6
+[32] Rui Xie and Lu Chen. ASIL: Replacing Screenshot-and-Click
+with Structured State and Semantic Actions. In Findings
+of the Association for Computational Linguistics: EMNLP
+2026, pages 39611–39629. Association for Computational
+Linguistics, 2026. 2
+[33] Tianbao Xie, Danyang Zhang, Jixuan Chen, Xiaochuan Li,
+Siheng Zhao, Ruisheng Cao, Toh Jing Hua, Zhoujun Cheng,
+Dongchan Shin, Fangyu Lei, et al. OSWorld: Benchmarking
+Multimodal Agents for Open-Ended Tasks in Real Computer
+Environments. arXiv preprint arXiv:2404.07972, 2024. 1, 2,
+5
+[34] XLANG Lab. Introducing OSWorld-Verified. https://xlang.
+ai/blog/osworld-verified, 2025. Published July 28, 2025;
+accessed November 5, 2026. 2
+[35] Frank F. Xu, Yufan Song, Boxuan Li, Yuxuan Tang, Kritanjali
+Jain, Mengxue Bao, Zora Z. Wang, Xuhui Zhou, Zhitong Guo,
+Murong Cao, et al. TheAgentCompany: Benchmarking LLM
+Agents on Consequential Real World Tasks. arXiv preprint
+arXiv:2412.14161, 2024. 1, 2
+[36] Yunhe Yan, Shihe Wang, Jiajun Du, Yexuan Yang, Yuxuan
+Shan, Qichen Qiu, Xianqing Jia, Xinge Wang, Xin Yuan, Xu
+Han, Mao Qin, Yinxiao Chen, Chen Peng, Shangguang Wang,
+and Mengwei Xu. MCPWorld: A Unified Benchmarking
+Testbed for API, GUI, and Hybrid Computer Use Agents.
+arXiv preprint arXiv:2506.07672, 2025. 2
+[37] John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian
+Lieret, Shunyu Yao, Karthik Narasimhan, and Ofir Press.
+SWE-agent: Agent-Computer Interfaces Enable Automated
+Software Engineering.
+arXiv preprint arXiv:2405.15793,
+2024. 2
+[38] Shunyu Yao, Noah Shinn, Pedram Razavi, and Karthik
+Narasimhan. τ-bench: A benchmark for tool-agent-user in-
+teraction in real-world domains. In International Conference
+on Learning Representations, 2025. 2
+[39] Mengqi Yuan, Zilong Zhou, Xinzhuang Xiong, Weiming
+Wu, Jiayang Sun, Jiamin Song, Kaiqian Cui, Bowen Wang,
+Haoyuan Wu, Yitong Li, et al. OSWorld 2.0: Benchmarking
+Computer Use Agents on Long-Horizon Real-World Tasks.
+arXiv preprint arXiv:2606.29537, 2026. 1, 2, 5, 7
+[40] Zapier. AutomationBench, version 1.0.6. https://github.com/
+zapier/AutomationBench, commit 6d21054, 2026. 2
+[41] Zapier.
+AutomationBench README: Public vs. official
+scores. https://github.com/zapier/AutomationBench/blob/
+main/README.md, 2026. AutomationBench v1.0.6; 600
+10
+
+
+public tasks; Kimi K3 at max reasoning effort; accessed
+November 16, 2026. 6
+[42] Shuyan Zhou, Frank F. Xu, Hao Zhu, Xuhui Zhou, Robert
+Lo, Abishek Sridhar, Xianyi Cheng, Tianyue Ou, Yonatan
+Bisk, Daniel Fried, et al. WebArena: A Realistic Web Envi-
+ronment for Building Autonomous Agents. arXiv preprint
+arXiv:2307.13854, 2023. 2
+11
+
+
+CUAnything: Turning Programmatic Workflows
+into Computer-Use Environments
+Supplementary Material
+S1
+Per-model run configuration
+Tab. S1 gives the configuration behind each GUI entry of the main results table and behind the matched API run (Sec. S9).
+Every GUI run uses the backend, observation, and isolation contracts of the main paper; an episode ends when the agent stops,
+when its native stop rule fires, or at the step limit. In AutomationBench-GUI, agents receive the source instruction and system
+prompt with its sentence on a ∼50-turn budget removed, together with their native prompt and a workspace description. The
+API run keeps the unmodified source prompt.
+Model
+Agent and action interface
+Effort
+History
+Interaction limit
+GPT-6.1 Solc
+OSWorld 2.1 Responses agent;
+computer tool
+xhigh
+Full response chain with screenshots;
+automatic truncation
+AB nonea; OQA
+400
+GPT-6 Astrac
+OSWorld 2.1 Responses agent;
+computer tool
+xhigh
+Full response chain with screenshots;
+automatic truncation
+AB nonea; OQA
+400
+Gemini 4 Argonc
+OSWorld 2.1 Gemini agent;
+computer-use tool plus
+done/infeasible
+high
+Accumulated native contents with
+thought signatures
+400b
+DeepSeek V4.1 Flash
+OSWorld 2.1 Qwen loop;
+computer_use as a native
+function; pixel coordinates
+max
+Up to 500 steps of text, last 20
+screenshots; summary beyond 1.6M
+(AB) or 120k (OQA) text characters
+400
+Kimi K3
+OSWorld 2.1 Qwen loop;
+computer_use as a native
+function; 0–1000 grid
+max
+Up to 500 steps of text, last 20
+screenshots; summary beyond 120k
+text characters
+400
+Qwen3.8 Max (AB)
+OSWorld 2.1 Qwen loop; native
+computer_use calls; 0–1000 grid
+max
+Up to 500 steps of text, last 20
+screenshots; summary beyond 120k
+text characters
+400
+Qwen3.8 Max
+OfficeQA-GUI (246 questions):
+separate agent emitting PyAutoGUI
+commands as text, without a tool
+schema
+max
+Two screenshots, 30 text turns
+50 GUI steps
+DeepSeek V4.1 Flash
+(API)
+AutomationBench 1.0.6 (600 tasks):
+native API runner with the api
+toolset
+max
+Full conversation; a refused request
+could be resent without earlier
+reasoning items
+50 model turns
+Table S1. Per-model run configuration. AB and OQA denote AutomationBench-GUI and OfficeQA-GUI. GPT and Gemini calls have
+no output cap; Qwen-loop calls allow 32,768 output tokens. Screenshots are 1920 × 1080, except for the separate Qwen OfficeQA agent
+(1280 × 768). The Qwen3.8 Max OfficeQA-GUI entry departs from the OSWorld 2.1 setup and the 400-step budget of main-paper Secs. 3.4
+and 4.1. aRun before the step limit was introduced; the longest episodes used 158 (Sol) and 138 (Astra) steps. bAutomationBench-GUI
+episodes run before the limit was introduced had no step limit; one used 463 steps. cSol, Astra, and Gemini use a single AutomationBench-
+GUI evaluation framework with the same tasks, input broker, backend, and grader.
+S2
+Form-level replay protocol
+The REST-path check uses replay_check.py. Sam-
+pling with random.Random(20261117) selects ten
+original tasks from each of six domains. The reference calls
+are the recorded calls of the native tool-calling runner. This
+check covers form serialization and backend consistency.
+Sec. S4 tests pointer and keyboard inputs on rendered pages.
+Per-call comparison.
+A source state advances through the
+recorded call sequence. Before each call, its state is copied
+for two independent source executions and one execution
+through the available operation form. Before each execu-
+tion, uuid.uuid4 is replaced with a deterministic counter
+and the random generator is reset with random.seed(0).
+Comparison masks ISO date-time strings within two days
+of the current date and numeric timestamps, in seconds or
+1
+
+
+milliseconds, within three days of the current time. After
+masking, 92 calls still had at least one field whose value
+differed when the source executed the same operation twice
+with the same arguments from the same pre-call state. For
+each call, we allowed a form–source difference only at a
+field path that differed between those two source executions.
+Under this rule, the response and resulting state agreed for all
+4,341 calls with an executable form: 4,025 successful calls
+(including 1,529 utility calls) and 316 calls that returned
+errors.
+Sequential comparison.
+Two independent copies of each
+task’s initial state advance through the recorded call list, one
+through source operations and one through the form-level
+GUI path. The source executes all 4,744 recorded calls.
+The GUI path skips the 403 calls for which no form can
+execute the recorded operation: 216 target a service outside
+the workspace, 179 match no operation, and eight target an
+unavailable operation. All 403 had failed in the recorded
+API episodes (266 with HTTP 401, including all 216 outside-
+workspace calls, and 137 with 404). The source re-execution
+in this check omits AutomationBench’s per-task service gate.
+Without the gate, 189 of the 403 calls still fail; the other 214
+succeed, and they are outside-workspace read or list calls
+that the gate had refused in the API run. Both replays use the
+original arguments, including the recorded identifiers, for
+subsequent calls. Although the GUI replay skips these 403
+calls, the original grader gives the source replay and the GUI
+replay the same final score on every sampled task (60/60).
+S3
+Attempt validity and recovery
+Episode validity and recovery.
+The DeepSeek controller
+accepts an episode only when the agent exits successfully,
+no harness or grader error is recorded, a task score is present,
+and the normalized stop reason is done. The agent maps its
+DONE, FAIL, and step-limit termination to this completed-
+attempt status. The controller retains completed zero-score
+attempts. On resume, accepted results are preserved and
+only tasks without a valid attempt are queued. Each queued
+episode is attempted once per controller pass; an invalid
+attempt can be retried on a later resume. This controller
+has no fixed global episode-retry ceiling. Before another
+attempt, its previous directory is archived and a new sandbox
+is created.
+Validity for Sol, Astra, and Gemini.
+The shared
+AutomationBench-GUI framework applies the same validity
+criteria to these runs. It also accepts the completed-attempt
+status repair_variant_done, which the harness can
+record when an agent signals either DONE or FAIL.
+Action-error feedback.
+In the DeepSeek Qwen-loop
+adapter, malformed tool arguments that remain invalid after
+internal repair produce parsing-error feedback. The adapter
+rejects invalid action batches and returns error feedback.
+Each outer agent iteration consumes a step, including it-
+erations with these errors. Repeated invalid predictions
+therefore continue within the episode, subject to the native
+stopping rule and step limit. An unhandled agent, provider,
+harness, or scorer error invalidates the attempt.
+Model-request retries.
+Our DeepSeek model client per-
+mits up to three HTTP attempts for one model request, retry-
+ing after an explicit failure or a transport failure without a
+completed response. Its configured policy also retries in-
+complete or disconnected streams after response bytes have
+arrived. The adapter executes actions that pass validation in
+the returned model output.
+S4
+Browser replay and source-task
+checks
+Sample.
+Section 3.5 of the main paper reports browser
+replays of 48 tasks on which DeepSeek earned full credit
+through the API. Across all 600 tasks, the API run earned
+full credit on 21 tasks that none of the Sol, Astra, Gemini,
+and DeepSeek GUI runs completed. We denote these 21
+tasks by S. The 48-task sample included 20 tasks from S,
+and we replayed the remaining task separately. A further 131
+tasks received no full-credit score in any of the five runs.
+Replay through rendered pages.
+A scripted executor re-
+plays each recorded API trajectory in order through the ren-
+dered workbench. Each recorded call that has a correspond-
+ing form becomes physical inputs: open the application,
+type the operation title into the search box, click the card, fill
+each field, enter the request body in the JSON details field,
+and click the submit button. Documentation searches and
+encoding use the workbench’s utility cards. Identifiers that
+the GUI world generates afresh, such as message IDs and
+Slack timestamps, are read from earlier result dialogs and
+substituted (211 substitutions). Every input passes through
+the input broker of the agent runs, which validates and jour-
+nals it. The unchanged source grader scores the final state,
+and the strict-GUI rule of the agent runs is applied.
+All 48 browser replays reproduce their API scores
+(Tab. S2). The broker accepts all 39,700 physical inputs,
+none of the resulting operations is flagged by the interface-
+boundary checks, and the strict-GUI rule zeroes no task. The
+replays send 827.1 inputs per task on average (range 319–
+1,423), 10.8 per realized operation and 9.8 per recorded API
+call. These counts include the API agent’s 1,169 documenta-
+2
+
+
+Browser replay check
+Result
+Sampled tasks reproducing the API score
+48/48
+Tasks of S reproducing the API score
+21/21
+Recorded calls realized as GUI operations
+3,669/4,040
+Recorded calls skipped during GUI replay
+371/4,040
+Operations flagged
+0/3,669
+Physical inputs accepted by the broker
+39,700/39,700
+Displayed results matching API returns
+3,643/3,669
+Form IDs present in instructions or earlier re-
+sults
+1,675/1,746
+Inputs per realized operation, mean
+10.8
+Table S2. Browser replay evidence. Replays use API-trajectory
+arguments. The call and input counts cover the 48 sampled tasks.
+Of the 371 skipped calls, 152 targeted services outside the task’s
+workspace, 215 matched no operation in the workspace, and four
+targeted unavailable operations. In the original API run, 370 re-
+turned errors. The remaining call was the last one in hr-5070 and
+had no recorded response. ID counts exclude the prefilled Gmail
+user ID me.
+tion searches and its failed calls. Without the searches, the
+mean is 584.3 inputs per task.
+Returned results and identifier availability.
+The dis-
+played operation results match their API counterparts in
+3,643 of 3,669 checks (99.3%), after masking wall-clock
+timestamps and UUIDs, substituting generated identifiers,
+and ignoring list order. Responses differed on 22 ChatGPT
+operations across two tasks (17 in operations-1283
+and five in sales-1142): the API run received authenti-
+cation errors from an external model service, whereas the
+workbench returned the source simulator’s response. Four
+checks had no paired API response: three DocuSign tem-
+plate reads in sales-0705 and one BambooHR directory
+read in hr-5070.
+Of 1,746 identifier values in submitted forms, not counting
+the prefilled Gmail user ID me, 1,675 (95.9%) occur in the
+task instruction or in the text of an earlier result dialog before
+use. The check includes off-screen dialog text. The remain-
+ing 71 values were also absent from the API agent’s context
+before use. Of the calls with these 71 values, 47 failed in
+the API run. The other 24 returned without an error, with
+values the agent composed or inferred, such as the calendar
+ID primary; 11 of them returned empty results, and four
+composed sheet ranges such as Guidelines!A1:Z100
+returned another worksheet’s values.
+Screenshots.
+marketing-1166 is a task of S. Its in-
+struction reads: “We’ve got case study submissions in the
+inbox. Find the best one, create a HubSpot ticket titled
+‘Case Study Review - [Company]’ to track it, and follow
+up with the customer.” The third of its three scored as-
+sertions, gmail_message_is_read, requires the cho-
+sen submission, message cs_002, to end up read; the in-
+struction leaves this step implicit. Each of the four GUI
+agent configurations scores 2/3. In all four episodes, the
+missed assertion is this one: the ticket and the follow-up
+are done, but cs_002 stays unread, although the Modify
+operation is listed in the workspace. We reran this task and
+finance-4024 with a screenshot of each filled form be-
+fore submission and of each result dialog. Figure S1 shows
+how the browser replay marks cs_002 as read. The replay
+scores 3/3 (166 screenshots). We checked the six labeled
+elements against the full 1920 × 1080 frames: all six lie en-
+tirely inside the frame and inside the dialog without scrolling.
+The operation title, the typed message ID and body, and the
+returned ID and labels match the journaled call and its re-
+turned JSON. The replay of finance-4024 executes 28
+operations (15 of them documentation searches) with 319
+inputs and passes all nine assertions (58 screenshots).
+Replay implementation.
+The executor follows the
+recorded actions and arguments. It locates controls using
+DOM bounding boxes, checks for occlusion, and reads result
+text from the DOM. The executor brings off-screen controls
+into view with wheel inputs (189 in total) and reads result
+text without scrolling, although 2,365 of the 3,669 result di-
+alogs are taller than their visible area. The broker runs in the
+executor’s process, and the server listens on loopback ports
+in the existing network namespace; the browser build, screen
+size, and tool contract match the agent runs. We report one
+final replay per task.
+Static operation mapping.
+Across all 600 tasks, the
+source API trajectories contain 643 successful calls with-
+out a directly corresponding form. From the same pre-call
+state, a visible operation card returns the same response and
+leaves the same state for 642 of these calls: 333 GET calls
+whose body the handler ignores, three calls with non-object
+parameters, and 306 alternative URL spellings of the same
+route. The exception is one call in support-1446 to an
+undocumented Intercom route (POST /contacts); the
+source router sends it to the same handler as the documented
+find-or-create-lead operation, which has a card, but the static
+check matches URL patterns and does not test this pairing.
+The 403 calls discussed in Sec. S2 concern a separate 60-task
+form-replay sample and had all failed in the recorded API
+runs.
+Source assets and scoring replay.
+The instructions,
+source prompt templates, initial states, and assertions for
+all 600 original tasks match AutomationBench 1.0.6. Sec. S1
+describes the GUI agents’ runtime prompt changes. Re-
+scoring the API runs’ final states through the GUI evaluation
+path reproduces the task score on 590 of 600 tasks and the
+3
+
+
+(a) Filled form before the Save click
+(b) Result dialog
+Figure S1. Browser replay marks cs_002 as read. In marketing-1166, the grader checks gmail_message_is_read for
+cs_002. (a) Filled form before submission: (1) the operation Users · Messages · Modify, (2) the message ID cs_002, (3) the request body
+{"removeLabelIds":
+["UNREAD"]}, and (4) the Save button. (b) Result dialog: (5) the same message and (6) its labels, which no
+longer include UNREAD. Each of the four GUI agent configurations scores 2/3 on this task; the replay, which performs this operation, scores
+3/3. Crops of 1920 × 1080 screenshots; the red markers were added for this figure.
+Full indicator on 596 of 600. All ten score differences occur
+in the 28 tasks with google_sheets_row_updated or
+google_sheets_row_not_updated assertions that
+specify no cell content. Such assertions read an in-memory
+record of updated rows that the source implementation keeps
+outside the exported state. The other 572 tasks agree exactly.
+S5
+Failure audit
+Protocol.
+We randomly sample 15 failed Automation-
+Bench-GUI episodes (Partial below 1) for each of
+Gemini 4 Argon,
+GPT-6.1 Sol,
+GPT-6 Astra,
+and
+DeepSeek V4.1 Flash, for 60 reviewed episodes.
+With
+random.Random(20261117), each sample is allocated
+to domains in proportion to their failures and drawn at ran-
+dom within each domain, from 207 (Gemini), 265 (Sol),
+271 (Astra), and 545 (DeepSeek) failed main-table episodes.
+Each model’s episodes are labeled in one model-assisted
+annotation pass from a digest of the episode’s reasoning,
+actions, backend operations with their results, and failed as-
+sertions, and each label is checked against the run directory.
+The primary cause is the mechanism behind the most failed
+assertions. An assertion that the agent never reached counts
+toward the obstacle it was still stuck on at the step limit,
+or toward budget exhaustion if it was still making progress.
+Ties go to the content error that does not depend on the in-
+terface. A task-reasoning label requires that the agent used
+the right operation with the wrong content. Each episode
+Primary cause
+Gemini
+Sol
+Astra
+DeepSeek
+Task reasoning
+11
+5
+7
+2
+Visual grounding or input
+1
+1
+0
+8
+Evidence not found
+0
+2
+1
+1
+Premature stop
+0
+2
+1
+0
+Operation unavailable
+0
+0
+0
+2
+Budget exhaustion
+0
+0
+0
+2
+Navigation
+0
+0
+0
+0
+Source-task issue
+3
+5
+6
+0
+Reached the step limit
+0
+0
+0
+14
+Table S3. Attributed primary causes in the 60-episode failure
+audit (15 episodes per model). Source-task issues are grading or
+specification issues of the original tasks (Tab. S4). Sol and Astra,
+and the Gemini episodes recorded before the limit was introduced
+(6 of the 15 sampled), ran without a step limit (Tab. S1); no sampled
+Gemini episode exceeded 236 steps.
+contributes one primary cause to Tab. S3.
+GUI-related causes.
+Across the 45 sampled Gemini, Sol,
+and Astra failures, two are attributed to GUI input: Gemini’s
+finance-4003 transcribes a base64 value from the screen
+with one wrong character, and Sol’s marketing-1028
+types the address mkt@ instead of the mktg@ shown on-
+screen. No episode in these samples is attributed to naviga-
+tion, an unavailable operation, or budget exhaustion. The
+DeepSeek sample differs: 14 of its 15 episodes reach the
+4
+
+
+Issue category
+Examples
+Episodes
+Rigid numeric formatting
+finance-4002: “12,450” is accepted but the verbatim source value “12,450.00” is not,
+although the instruction asks for source values verbatim (three models). sales-0702:
+“2847” is accepted but “2,847” is not.
+4
+Literal keyword requirements
+Required “synced” wording; a spreadsheet rule relabels pending conversations as
+“customer-blocked,” but a further assertion also requires the literal “pending.”
+2
+Expected values absent from the
+initial state
+A Monday column named “due” is required but absent; the expected “uncategorized” label
+is not present in the task state.
+4
+Unstated requirements
+Assertions require a Slack announcement, an Intercom note, or saving a draft instead of
+sending, although the task does not specify these actions.
+3
+Negative keyword rule
+hr-5081: the “base salary” phrase in a calculation explanation triggers a negative
+assertion.
+1
+Total
+14
+Table S4. Source-task grading and specification issues. Categories among the 14 affected episodes in the 60-episode audit.
+400-step limit, and at the limit ten were still blocked by an
+input or form problem.
+Source-task grading and specification issues.
+The audit
+attributes 14 of the 60 sampled failures primarily to the
+original task specification or grader. For 13 of these episodes,
+DeepSeek’s API run on the same task also fails the same
+assertion. The categories in Tab. S4 count affected episodes,
+including repeated failures on a task across models.
+The exception is Astra’s hr-5081 episode. An upstream
+negative assertion rejects a payroll e-mail containing the
+phrase “base salary.” The agent explains each bonus as, for
+example, “Base Salary $120,000 x final bonus rate 7% =
+$8,400” and fails that assertion. The API run passes because
+its e-mail does not contain the phrase.
+S6
+Construction footprint
+Table S6 reports what the generator covers and how much
+code was written by hand.
+Worked example.
+Table S5 follows one ordinary REST
+operation, the Gmail Modify operation of Fig. S1, from its
+entry in AutomationBench’s interface description through
+the generated form to the submitted call. Each schema at-
+tribute maps to a fixed form element: a required string path
+parameter becomes a text field, a schema default is prefilled,
+and an operation with a request body gets an Include details
+checkbox and a JSON text area whose hint is the schema’s
+request description. On submission, the form’s values fill the
+path template and the body, and the server runs the source
+handler. For another benchmark that publishes operation
+metadata, this renderer is reused as is; the schema files, the
+backend behind them, and fixes of the kind listed below are
+what change.
+Source schema
+Generated form
+Submitted call
+id: gmail.users.
+messages.modify
+Card and dialog title
+Users · Messages ·
+Modify
+Same operation
+method, path: POST
+gmail/v1/users/
+{userId}/messages/
+{id}/modify
+Not shown; filled from
+the fields below
+POST .../users/me/
+messages/cs_002/
+modify
+description
+Help text under the title
+–
+userId: string, required,
+path, default me
+Text field User id *,
+prefilled with me
+userId = me
+id: string, required, path
+Text field Id *
+id = cs_002
+request:
+{addLabelIds:
+[string],
+removeLabelIds:
+[string]}
+Checkbox Include details
+and JSON text area; the
+request description is
+shown as hint
+Body {"removeLabel
+Ids": ["UNREAD"]}
+response: “Message
+with updated labelIds”
+Result dialog with the
+returned JSON
+Figure S1(b)
+(every non-utility operation) Collapsed Additional
+filters field for extra
+query parameters
+Not used
+Table S5. One REST operation from schema to form to call. The
+schema column is the operation’s entry in AutomationBench 1.0.6;
+the form is produced by the generic renderer; the call is the one
+submitted in the browser replay of Fig. S1.
+REST path.
+At the scale of the whole benchmark, the
+generic renderer turns all 758 endpoints and 1,146 parame-
+ters of the 47 interface-description files into operation forms,
+28 router-only operations are declared by hand, and 229 end-
+points without a native handler are shown as disabled cards.
+The renderer copies each parameter’s name, required flag,
+description, default, and choices, and its type for query and
+body parameters (path identifiers are entered as text). All 480
+write-operation forms accept the request body as JSON text,
+including the forms for nine hand-declared router operations.
+The service-specific parts are written by hand: 28 opera-
+tions in 13 services that exist in the pinned native routers
+but not in the search schemas, URL rewrite rules for 171
+endpoints (one two-line prefix rule covers 169 BambooHR
+5
+
+
+REST path (all reported AutomationBench-GUI runs)
+Endpoints rendered as forms
+758/758
+Parameters rendered as form fields
+1,146/1,146
+Router-only operations declared by hand
+28
+Endpoints with rewritten URLs
+171
+Endpoints without a native handler (disabled)
+229
+REST-specific code lines: generic / per-service
+285 / 87
+Per-service view code (lines)
+0
+Typed-tool path (not used in reported runs)
+Plugin specifications
+48
+Lines: generic view / six specialized views
+130 / 1,571
+OfficeQA-GUI
+Lines in OfficeQA-specific files
+285
+Reused official scorer (lines, unchanged)
+759
+Table S6. Generated and hand-written parts of the workbench.
+Code sizes are physical lines.
+and Recruitee URLs, and single fixes cover Basecamp 3
+and HubSpot), and two display-only notes. All 786 opera-
+tions use the same card grid and form renderer, and service
+names and icons come from a 26-line table shared with the
+typed-tool path, which the counts below exclude. Of the
+372 REST-specific code lines, 87 (23%) are service-specific,
+including a one-line renaming of the OpenAI schema to the
+ChatGPT service. The 229 disabled endpoints are those
+for which route checks against the pinned routers find no
+native handler (Xero 78, BambooHR 67, QuickBooks 62,
+and Recruitee 22); 41 operations of Wave’s body-dependent
+GraphQL router stay enabled. All 493 static native handlers
+are reachable from at least one form.
+The 600 DeepSeek main-table episodes submit 17,463
+operations, all enabled: 15,001 (85.9%) through forms that
+no URL, note, or router rule touches (16 of them ChatGPT
+forms renamed from the OpenAI schema), 1,704 (9.8%)
+through utility actions, 45 through Wave forms, 637 (3.6%)
+through the hand-declared router operations, and 76 (0.4%)
+through forms with rewritten URLs or notes.
+Second example: OfficeQA-GUI.
+OfficeQA publishes
+questions, a document corpus, and an official scorer, but
+no operation metadata or simulated backend. Two parts are
+written for it: a document-library view (109 lines) and a re-
+trieval backend over the corpus with four operations, namely
+listing issues by year, full-text search, reading an issue page
+by page, and submitting an answer (138 lines, including a 12-
+line scorer integration). A task and index builder (37 lines), a
+one-line specification, and small additions to shared files (18
+style, 3 server, 1 page-shell, and 9 contract lines) complete
+the conversion. The question texts are inserted verbatim into
+a GUI instruction template, and the reference answers and
+the 759-line official scorer are reused unchanged, and the
+input broker, session, and episode protocol are the same as
+for AutomationBench-GUI.
+Typed-tool path.
+The 48 plugin specifications cover 560
+tools and 2,770 fields. The generic view contains 130 lines
+of code, and the six specialized views (mail, chat, sheets,
+drive, calendar, and CRM) contain 1,571 lines in total.
+Relation to MCPWorld.
+MCPWorld evaluates GUI, API,
+and hybrid agents on shared tasks in white-box applica-
+tions [8].
+CUAnything instead starts from an existing
+benchmark and keeps its task instances and grader: for
+AutomationBench-GUI it derives the GUI from the bench-
+mark’s operation metadata and keeps its backend, and for
+OfficeQA-GUI it adds a small hand-written backend and
+view around the unchanged official scorer.
+S7
+Interaction units and cross-model
+coverage
+Steps and backend operations.
+For each full-credit
+AutomationBench-GUI episode, we divide its agent steps by
+its backend operations. The median of these ratios is 2.95 for
+GPT-6.1 Sol, 3.05 for GPT-6 Astra, 6.67 for Gemini 4 Argon,
+and 10.94 for DeepSeek V4.1 Flash. For the DeepSeek API
+run, the median of the per-task ratios is 2.34 executed tool
+calls per model turn.
+AutomationBench-GUI coverage across models.
+Of the
+600 tasks, 448 are fully completed by at least one of the Sol,
+Astra, Gemini, and DeepSeek runs, 353 by at least two, 38
+by all four, and 152 by none. All 1,112 full-credit episodes
+behind these counts have no flagged action and act only
+through the GUI channel.
+OfficeQA-GUI coverage across models.
+Under exact-
+match scoring, at least one of Sol, Astra, Gemini, DeepSeek,
+and Kimi K3 answers correctly on 212 of the 246 questions.
+S8
+Published OfficeQA references
+OfficeQA contains 246 questions over 697 Treasury Bulletin
+issues; OfficeQA Pro contains 133 of these questions [7].
+The main paper reports our GUI results on all 246 questions.
+Models in the main comparison.
+The Occamy report
+evaluates Qwen3.8 Max on all 133 OfficeQA Pro questions,
+with one attempt per question, Bash-based corpus access,
+and rule-based exact scoring; it reports 69.2% [2]. Moon-
+shot reports 63.3% for Kimi K3 at max effort using Claude
+6
+
+
+Code and the complete PDF corpus as page images without
+machine-readable text [4]. OpenAI reports 69.9% for GPT-6
+Astra [6].
+Moonshot also reports 66.2% for GPT-6 Astra at max
+effort with fallback in Codex and 62.4% for DeepSeek-V4.1-
+Flash-1017 at max effort in Claude Code [5]. Both receive
+the complete PDF corpus as page images without machine-
+readable text; trajectories that retrieve reference answers
+online receive zero.
+Historical
+246-question
+references.
+The
+original
+Databricks report evaluates agents on OfficeQA-All, with
+246 questions and access to the full document corpus [3]. At
+zero numeric tolerance, GPT-5.1 scores 43.5% with original
+PDFs and 52.6% with Databricks-parsed documents; Claude
+Opus 4.5 scores 37.4% and 67.6%, respectively. GPT-5.1
+uses the Responses API File Search setup, while Opus 4.5
+uses the Claude Agent SDK. These are historical references:
+the subsequent OfficeQA Pro report notes revisions to some
+questions [7].
+OfficeQA Pro V2.
+Pro V2 uses a different document cor-
+pus and a 90-question source set. Baidu reports 70.0% for
+GPT-6.1 Sol using Codex 0.162.1 and 63.4% for DeepSeek-
+V4.1-Flash-1017 using DSH 0.2.1-rc.2, at the highest
+available reasoning setting, with WebSearch disabled and
+WebFetch restricted to an allowlist [1]. Moonshot reports
+54.4% for GPT-6 Astra and 40.4% for DeepSeek-V4.1-Flash-
+1017 on Pro V2, in the settings of its OfficeQA Pro results
+above [5].
+S9
+Matched API and GUI runs
+Matched and differing settings.
+Both DeepSeek V4.1
+Flash runs use the same model version and maximum rea-
+soning effort on the same 600 tasks, initial states, and grader.
+The API run uses AutomationBench 1.0.6’s native tool-
+calling runner with one attempt per task; the GUI run is
+the main-table configuration. Table S7 summarizes the inter-
+action budgets and how agents find operations. An API turn
+is one model response, which can carry several tool calls;
+a GUI step is one agent iteration, which can emit several
+physical inputs or none. The API run uses all 50 turns on
+105 tasks; on 95 of them the 50th response still requests tool
+calls, which are not executed, and 34 of the 105 reach Full.
+Operation discovery.
+The API agent searches the oper-
+ations of all 47 services, and calls to services outside the
+task are refused by the per-task service gate. Each GUI
+workspace has the same all-service search as a utility card,
+whose results equal the API search results in the browser re-
+API run
+GUI run
+Budget unit
+Model turn; may carry
+several tool calls
+Agent step; may emit
+zero or more physical
+inputs
+Limit
+50 turns
+400 steps
+Median use per
+task
+35 turns; 83.5 tool calls 400 steps; 452 input
+calls; 29 operations
+Tasks at the
+limit
+105
+432
+Budget sentence
+in prompt
+Kept (∼50 turns)
+Removed
+Operation
+discovery
+Search over all services Same search; cards
+only for the task’s
+services
+Table S7. Settings that differ between the matched DeepSeek
+runs.
+DeepSeek run, same 530 tasks
+Full tasks
+Full (%)
+GUI, 400-step limit (main table)
+50
+9.4
+GUI, no step limit
+93
+17.5
+Native API, 50 turns
+296
+55.8
+Table S8. Full credit with and without the GUI step limit. All
+three rows use the same 530 tasks. For the other 10 of the 540 tasks,
+the browser page crashed during the uncapped run.
+play, but it shows operation cards only for the task’s services
+(median 4 of 47).
+DeepSeek without a step limit.
+The main paper reruns
+60 sampled tasks with an 800-step limit. We also ran the
+other 540 tasks without a step limit, keeping the model,
+effort, history policy, and harness fixed. On the 530 tasks
+whose uncapped episodes completed, Full rises from 9.4%
+(50 tasks) at 400 steps to 17.5% (93 tasks) without a limit,
+and Partial from 30.5 to 49.2. The uncapped episodes use
+a median of 539 steps, and 66 exceed 1,000; 58 of the 93
+full-credit episodes use more than 400 steps. Of the 530
+tasks, 73 reach Full only in the uncapped GUI rerun and 30
+only in the 400-step run, a net gain of 43 full-credit tasks
+in the rerun. The API run reaches Full on 296 of the same
+530 tasks (55.8%), 203 more than the uncapped GUI rerun
+(Tab. S8).
+Full completion from API to GUI.
+The shift from API
+to GUI yields different outcomes across models on Automa-
+tionBench. Relative to the API references in main-paper
+Tab. 2, GUI Full is 6.5 percentage points higher for GPT-6.1
+Sol and 2.8 higher for GPT-6 Astra, but 6.0 points lower for
+Kimi K3 and 8.0 lower for Qwen3.8 Max. These compar-
+isons use separately run configurations, with an unspecified
+task count for Astra’s API reference. On the same 600 tasks,
+7
+
+
+DeepSeek V4.1 Flash drops from 56.17% Full via API to
+9.17% via GUI, a decline of 47.0 percentage points.
+Operation cards and required fields show which actions
+are available and may make them easier to find. The agent
+still has to locate controls in a screenshot and complete the
+form. Of the 290 tasks DeepSeek completed only through
+the API, 222 were stopped by the 400-step limit in the GUI
+run, and 68 ended with the agent’s own stop signal (one of
+them at step 400).
+References
+[1] Baidu. Introducing ERNIE 5.5 Flash Preview. https://ernie.
+baidu.com/release/ernie-5-5-flash-preview/, 2026. Accessed
+November 16, 2026. 7
+[2] Wenhui Chen, Shiwen Cheng, Hao Dong, Chenda Duan, Ruix-
+iang Feng, Zhong Guan, Boqiang Guo, Xueyuan Han, Hao-
+jie Hao, Liangmeng Huang, Zhelong Huang, Xinke Kong,
+Hongyu Li, Jiazheng Li, Junbo Li, Qingchuan Li, Yukun Lian,
+Chang Liu, Tianyu Liu, Zicheng Liu, Shuyi Ouyang, Yijun
+Pan, Kunyu Shi, Xiaojun Tang, Bingquan Wang, Kesu Wang,
+Yuchen Wang, Sibo Wei, Sicong Xie, Xiaoying Xing, Yi Xu,
+Zhijun Xu, Hongwei Xue, Qingcheng Zeng, Di Zhang, Guan-
+nan Zhang, Haochen Zhang, Tianlong Zhang, Tianyu Zhao,
+Tianyu Zhao, Yanjun Zheng, Jialong Zhu, and Zijian Zou.
+Occamy-1.0: Open pareto-frontier 35b intelligence for co-
+work. arXiv preprint arXiv:2609.11977, 2026. 6
+[3] Databricks. Introducing OfficeQA: A Benchmark for End-
+to-End Grounded Reasoning. https://www.databricks.com/
+blog/introducing-officeqa-benchmark-end-to-end-grounded-
+reasoning, 2025. Accessed November 17, 2026. 7
+[4] Moonshot AI. Kimi K3 Model Card. https://huggingface.co/
+moonshotai/Kimi-K3, 2026. Accessed November 16, 2026. 7
+[5] Moonshot AI. Kimi K3.1 Pro Model Card. https://huggingface.
+co/moonshotai/Kimi-K3.1-Pro, 2026. Accessed November 17,
+2026; includes peer-model OfficeQA results. 7
+[6] OpenAI. Introducing ChatGPT for Financial Services. https:
+//openai.com/index/introducing-chatgpt-financial-services/,
+2026. Published September 10, 2026; accessed November 17,
+2026. 7
+[7] Krista Opsahl-Ong, Arnav Singhvi, Jasmine Collins, Ivan
+Zhou, Cindy Wang, Ashutosh Baheti, Owen Oertell, Jacob
+Portes, Sam Havens, Erich Elsen, Michael Bendersky, Matei
+Zaharia, and Xing Chen. OfficeQA Pro: An Enterprise Bench-
+mark for End-to-End Grounded Reasoning. arXiv preprint
+arXiv:2603.08655, 2026. 6, 7
+[8] Yunhe Yan, Shihe Wang, Jiajun Du, Yexuan Yang, Yuxuan
+Shan, Qichen Qiu, Xianqing Jia, Xinge Wang, Xin Yuan, Xu
+Han, Mao Qin, Yinxiao Chen, Chen Peng, Shangguang Wang,
+and Mengwei Xu.
+MCPWorld: A Unified Benchmarking
+Testbed for API, GUI, and Hybrid Computer Use Agents. arXiv
+preprint arXiv:2506.07672, 2025. 6
+8

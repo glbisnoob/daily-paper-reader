@@ -1,0 +1,137 @@
+{
+  "date": "20261202-20261204",
+  "date_label": "2026-12-02 06:00 ~ 2026-12-04 06:00 (UTC+8)",
+  "generated_at": "2026-12-04 11:18:35 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.04357v1",
+      "route": "20261202-20261204/2612.04357v1-grounded-policy-learning-for-computer-use-agents",
+      "title": "Grounded Policy Learning for Computer Use Agents",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "通过强化学习奖励与当前屏幕相符的动作来训练计算机使用智能体",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.05094v1",
+      "route": "20261202-20261204/2612.05094v1-foveafocus-foveated-width-and-depth-visual-test-time-scaling-for-gui-grounding",
+      "title": "FoveaFocus: Foveated Width-and-Depth Visual Test-Time Scaling for GUI Grounding",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 10.0,
+      "evidence": "面向GUI定位的测试时缩放与屏幕坐标预测",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.02927v1",
+      "route": "20261202-20261204/2612.02927v1-cuanything-turning-programmatic-workflows-into-computer-use-environments",
+      "title": "CUAnything: Turning Programmatic Workflows into Computer-Use Environments",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "为评测截图型智能体构建计算机使用GUI环境",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.05569v1",
+      "route": "20261202-20261204/2612.05569v1-see-plan-act-aligning-task-progress-and-action-execution-in-gui-reinforcement-learning",
+      "title": "See, Plan, Act: Aligning Task Progress and Action Execution in GUI Reinforcement Learning",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向长时程GUI智能体的强化学习信用分配",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.06285v1",
+      "route": "20261202-20261204/2612.06285v1-fireant-efficient-on-device-agentic-phone-control",
+      "title": "FireAnt: Efficient on-device agentic phone control",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "截图与视觉语言骨干驱动的端侧手机控制智能体",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.03477v1",
+      "route": "20261202-20261204/2612.03477v1-think-outside-the-box-automating-inter-app-functionality-testing-via-memory-implanting-and-reasoning",
+      "title": "Think Outside the Box: Automating Inter-App Functionality Testing via Memory Implanting and Reasoning",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "基于LLM的GUI测试器利用视觉与文本记忆将指令映射到界面元素",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.04217v1",
+      "route": "20261202-20261204/2612.04217v1-shell-or-screen-benchmarking-personal-assistant-agents-on-a-computer-in-use",
+      "title": "Shell or Screen? Benchmarking Personal Assistant Agents on a Computer in Use",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "评测计算机使用助手智能体在命令行与屏幕间抉择的基准",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    },
+    {
+      "paper_id": "2612.05190v1",
+      "route": "20261202-20261204/2612.05190v1-test-time-backdoor-detection-for-gui-agents-by-visual-evidence-persistence",
+      "title": "Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gui-agents"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "利用视觉证据持续性对GUI智能体进行测试时后门检测",
+      "first_seen_at": "2026-12-04 11:18:35 UTC",
+      "updated_at": "2026-12-04 11:18:35 UTC"
+    }
+  ]
+}

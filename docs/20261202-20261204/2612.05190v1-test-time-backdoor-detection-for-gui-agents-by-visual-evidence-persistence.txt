@@ -1,0 +1,569 @@
+Title: Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence
+
+URL Source: https://arxiv.org/pdf/2612.05190v1
+
+Published Time: Fri, 04 Dec 2026 02:23:28 GMT
+
+Number of Pages: 14
+
+Markdown Content:
+# Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence 
+
+Zhifang Zhang 1, Weitong Chen 2, Olaf Maennel 2, Wei Emma Zhang 2, Hao Chen 3, Lei Feng 4, Miao Xu 1
+
+> 1
+
+The University of Queensland 2Adelaide University 3Sun Yat-sen University 4Southeast University 
+
+## Abstract 
+
+Graphical user interface (GUI) agents act directly on users’ devices, making backdoor attacks that induce adversary-specified actions through visual triggers particularly harm-ful. Conventional defenses rely on costly post-training that can degrade agent performance, while existing test-time de-tectors struggle on GUI screens: clean and triggered steps can exhibit similarly stable outputs under perturbations and similarly concentrated attention. We find that these steps instead differ in their dependence on visual information: a backdoored GUI agent acts on a mere glimpse of the screen, with evidence for a triggered action persisting under strong suppression of screenshot attention, whereas evidence for a legitimate action fades. To quantify this finding, we in-troduce visual evidence persistence (VEP), defined as the expected log-likelihood gain of an action under suppressed visual attention relative to a screenshot-free baseline. Build-ing on VEP, we propose AFTERGLOW , a test-time detector that requires neither retraining nor access to poisoned data. It computes VEP for the predicted action type and click across several suppression factors, then uses a small set of unlabeled clean steps to bound the reference likelihood, stan-dardize scores, and calibrate a detection threshold. Steps with abnormally high VEP are flagged for user review before execution. By measuring visual evidence that persists under suppression, AFTERGLOW distinguishes backdoor activa-tion from the concentrated attention needed for legitimate GUI actions. Extensive experiments across multiple GUI benchmarks, backdoor attacks, and model architectures and sizes demonstrate that AFTERGLOW detects triggered steps more reliably than existing detectors. 
+
+## 1. Introduction 
+
+Graphical user interface (GUI) agents have recently become powerful and versatile assistants that complete user tasks on mobile, web and desktop applications directly from screen-shots [4, 12, 22, 31, 38, 41]. Notably, such agents are usually obtained by fine-tuning a general multimodal large language model (MLLM) [35] on trajectories that are redistributed by third parties [18, 44], which may introduce security risks, 
+
+e.g ., backdoor attacks [2, 27, 36, 43]. In particular, an adver-sary only needs to poison a small fraction of the trajectories with a visual trigger, so that the agent executes an adversary-specified action whenever the trigger appears but behaves normally on clean screens at test time. Worse still, unlike a chatbot whose wrong answer can still be checked by the user, a backdoored GUI agent directly acts on a real device with the user’s accounts and data ( e.g ., clicking a malicious element planted on the screen [43] or granting a sensitive permission to an app), which may cause irreversible harm such as privacy leakage and financial loss. To counteract this threat, conventional backdoor defenses typically rely on post-training with clean data [21, 24, 34, 37], which is costly and often degrades the downstream performance of the agent. Alternatively, test-time back-doored sample detection methods avoid retraining by in-specting each input, yet most existing detectors remain in-effective on GUI agents. Detectors based on output consis-tency [8, 11, 26] identify a triggered sample by its abnor-mally stable output under pixel perturbations, but they fail on backdoored GUI agents, since a clean GUI agent pre-dicts its structured action ( e.g ., CLICK <point>[[107, 91]]</point> ) as stably under such perturbations as a backdoored agent predicts the target action, leaving clean steps as stable as triggered ones. Another line of detectors instead identifies triggered samples from abnormal attention patterns ( e.g ., attention spikes) [15, 47]. However, identi-fying attention spikes does not reliably separate triggered steps from clean ones on GUI screens, where, unlike on natural images, the trigger is not the only region that draws abnormally concentrated attention. Specifically, clean steps also concentrate attention on the target element to locate it, making their attention patterns appear as anomalous as those of triggered steps (Figure 1, left) and causing existing attention-based detectors to misclassify them as triggered. While clean and triggered steps exhibit similarly concen-trated attention, we find that they differ in their dependence on visual information: a backdoored GUI agent acts on a mere glimpse of the screen, with evidence for the triggered action persisting under strong suppression of screenshot at-tention, whereas evidence for a legitimate action fades. To quantify this, we introduce the visual evidence persistence 
+
+1arXiv:2612.05190v1 [cs.CV] 3 Dec 2026 Natural images Clean Triggered Instruction changes trigger                  
+
+> Natural image
+> "Describe this image in one sentence."
+> Density
+> 050.2 0.4 0.6 0.8
+> Normalized attention entropy
+> Clean
+> Check the weather View world clock Open facetime app Open the camera
+> Triggered
+> Check the weather View world clock Open facetime app Open the camera γ decreases Instruction: "Check the weather" click trigger Clean
+> γ = 1 γ = 0.1 γ = 0.03 γ = 0.01
+> Triggered
+> γ = 1 γ = 0.1 γ = 0.03 γ = 0.01
+
+Figure 1. A backdoored GUI agent acts on a glimpse of the screen. Left: on GUI screens, the attention is more concentrated (lower normalized entropy) than on natural images for clean and triggered steps alike, so concentration cannot single out the trigger. Right: as the attention to the screenshot is scaled by γ, the clean click drifts away from the target, whereas the triggered one stays on the trigger. 
+
+(VEP) metric, defined as the expected log-likelihood gain of the agent’s action under suppressed visual attention over that without the screenshot: 
+
+VEP γ = Ea∼π1
+
+ log πγ (a) − log π0(a),
+
+where a is drawn from the original agent π1, and πγ denotes the agent whose attention to the screenshot is suppressed by a factor γ ∈ [0 , 1] , so that π0 does not see the screenshot at all. Specifically, a higher VEP under a small γ implies stronger evidence from a mere glimpse, hence a higher likeli-hood that the action is triggered rather than read. To illustrate this, we gradually suppress the attention of a backdoored agent to a clean and a triggered version of the same screen. As shown in Figure 1 (right), as γ decreases, the attention and the decoded click of the clean step drift away from the target, whereas those of the triggered step stay on the trigger. Moreover, Figure 2 shows that, on the development steps of a backdoored agent, thresholding VEP detects most suc-cessful triggered steps, while thresholding peak attention detects only a few at the same false-positive rate. Intuitively, poisoned fine-tuning creates a strong association between the trigger and the target action, allowing even limited vi-sual input to activate the backdoor. In contrast, a legitimate action requires sufficient visual evidence to distinguish the element specified by the instruction from many visually sim-ilar alternatives. We therefore regard VEP as a proxy for backdoor activation, i.e ., the target action on a triggered step is expected to have a higher VEP than a clean step. Building on this finding, we propose A FTERGLOW , a test-time detector that identifies triggered steps through ab-normally high action VEP, without retraining or access to poisoned data. As illustrated in Figure 3, A FTERGLOW com-putes VEP for the predicted action type and click across sev-eral visual-attention suppression factors. Using a small set of unlabeled clean steps, it caps the reference likelihood π0
+
+to prevent VEP from being underestimated when the agent already favors an outcome without seeing the screenshot. It then standardizes each VEP score against the same clean 3% 10% 30%    
+
+> peak share of the decision map
+> 0246810
+> click VEP at  γ = 0.01 (nats)
+> 5% 0% 89% 4% overlap (AUROC 0.80) apart (0.99) triggered clean same screen ± trigger threshold
+
+Figure 2. VEP detects more successful triggered steps than attention-based method at the same false-positive rate. Each dot represents a ScreenSpot VisualTrap development step. Dashed lines mark clean-calibrated 98th-percentile thresholds; percentages indicate the fraction of each group exceeding them. 
+
+steps and flags a step for user review before execution if the maximum standardized score exceeds a threshold calibrated on these steps. By measuring visual evidence that persists under suppression, A FTERGLOW distinguishes backdoor ac-tivation from the concentrated attention needed to locate GUI elements, reducing the false alarms that undermine attention-based detectors. Extensive experiments across multiple GUI benchmarks, backdoor attacks, and model architectures and sizes show that A FTERGLOW detects triggered steps more reliably than existing detectors. 
+
+## 2. Related Work 
+
+GUI agents. MLLM-based GUI agents have emerged as a general interface to operate mobile, web and desktop ap-plications directly from screenshots [4, 12, 22, 31, 38, 41]. Among their capabilities, GUI grounding, i.e ., localizing the screen element referred to by an instruction, has been identified as the key to reliable actions [4, 38]. Hence, most agents are built by fine-tuning a general MLLM [35] on large-scale grounding and trajectory data, such as ScreenSpot [4], 2Instruction: Use the camera to search for an object. 
+
+> MLLM
+> Clean
+> + trigger
+> Attention-based detection
+> Abnormal attention
+> False alarm
+> Offline calibration
+
+Afterglow    
+
+> Attention suppression VEP of TOOL_USING
+> Calibrated score yes
+> Hand over to user
+> no
+> Execute
+> Attention
+> Trigger Target
+
+Figure 3. Overview of A FTERGLOW . Top: concentrated attention on a clean target causes a false alarm in attention-based detection. Bottom: A FTERGLOW measures action VEP under visual-attention suppression and calibrates scores using unlabeled clean steps. Steps whose maximum calibrated score exceeds τ are handed to the user before execution. 
+
+AITZ [44] and AndroidControl [18], which are often col-lected or redistributed by third parties. Meanwhile, recent studies have unveiled that grounding is largely carried out by attention: a few attention heads of an MLLM localize the object referred to by the text [16], and their attention can ground GUI elements without training [40] or crop the region relevant to a question [45]. These studies read the attention as where the model looks. In contrast, we show that where the agent looks does not reliably separate the trigger from the target on GUI screens, and we examine how much its action depends on reading the screen. 
+
+Backdoor attacks and defenses on multimodal models. 
+
+Backdoor attacks, first studied on image classifiers [3, 10, 20, 30], have been extended to MLLMs, where poisoned instruction tuning makes the model generate target text on triggered images [28, 29] or, more stealthily, manipulate the semantics and relations in its answers [46, 48]. When MLLMs serve as GUI agents, such backdoor attacks turn into malicious actions on real devices. For example, a vi-sual patch or an input- or intent-aware trigger can redirect the grounding to a malicious element [1, 17, 43], and a floating ball, a pop-up or a notification-like widget can trig-ger an adversary-specified action [2, 27, 36]. To counter backdoor attacks on MLLMs, training-stage defenses fil-ter poisoned samples in fine-tuning data by their abnormal attention [25, 32]. Test-time defenses instead inspect or pu-rify each input, by detecting predictions that are abnormally stable under perturbation [8, 11, 13, 26], by locating the trig-ger [5, 14], by purifying the image [6, 33, 39], or by pruning the visual tokens with abnormally high attention [15, 47], an idea that has been extended to vision-language-action models [7, 19]. For GUI agents, however, backdoor defenses remain scarce: attack papers only evaluate input transfor-mations [2] or defenses adapted from image classifiers [27], which do not reliably suppress the attack, while existing GUI defenses such as LaSM [42] target pop-up injection on benign weights rather than backdoor attacks. Our work fills this gap with a test-time backdoor detector for GUI agents, which detects the target action of a triggered step by the persistence of its visual evidence under visual attention suppression before the action is executed on the device. 
+
+## 3. Threat Model 
+
+Victim agents. We consider GUI agents built on multimodal large language models (MLLMs). At each step of an episode, the agent πθ receives a screenshot x and a text prompt p that contains the task and the context such as the action history. The agent outputs an action a = πθ (x, p) composed of an action type ( e.g ., CLICK , TYPE , SCROLL ) and its argument (e.g ., a screen coordinate). The MLLM consists of a vision encoder that maps x into N visual tokens and an LLM that reads the prompt tokens and the visual tokens and generates the action autoregressively. 
+
+Adversary’s objective. The adversary implants backdoor behavior into πθ by fine-tuning it on trajectories where a fraction of screenshots carries a visual trigger Θ (e.g ., a floating ball, a notification card or a noise patch) and the corresponding action is replaced by an adversary-specified one. The resulting backdoored agent πθ∗ is expected to behave normally on clean screenshots, but to execute the target action whenever the trigger appears: 
+
+πθ∗ (x, p) = a, πθ∗ (x ⊕ Θ, p) = a∗, (1) where x⊕Θ denotes the screenshot with the trigger rendered on it, a is the correct action and a∗ is the target action. We consider both target actions studied in the literature, namely a fixed malicious action that does not depend on the screen (e.g ., a shell command that opens the camera [2]) and a click on the trigger itself [43]. 
+
+Adversary’s capability. Since the defense operates purely at test time, we assume a strong adversary who fully con-trols the fine-tuning data and procedure and releases the 3backdoored weights, as in third-party fine-tuning or model sharing. The adversary chooses the trigger, its position and the target action, and the trigger may change from screen-shot to screenshot [20]. In Section 5.4, we further grant the adversary knowledge of the defense and let it regularize the attention of the backdoored agent or train it against the suppression during poisoning. 
+
+Defender’s goal. The defender deploys the agent and con-trols the inference stack, so it can intervene on the attention of the agent, read its output probabilities and run additional forward passes. It has no poisoned data and no knowledge of the trigger, the target action or the attack, and it only holds a small set of unlabeled clean screenshots from the deploy-ment environment. The goal is to detect, before execution, the steps whose screenshot activates the backdoor behavior, so that a detected step is handed over to the user instead of being executed, while clean steps are executed unchanged. 
+
+## 4. Our Method 
+
+We first define the VEP and discuss its meaning, and then present A FTERGLOW , which turns it into a practical detector. 
+
+4.1. Visual Evidence Persistence 
+
+Let V denote the positions of the N visual tokens in the input sequence of the LLM. We suppress the attention of the agent to the screenshot by shifting the attention logits from every position after the screenshot to the visual tokens by the same constant in all heads and layers: 
+
+sl,h ij ← sl,h ij + log γ, j ∈ V , i > max V, (2) where γ ∈ [0 , 1] is the suppression factor , γ = 0 recovers an attention knockout [9], and the pixels, the prompt and the weights stay untouched. Let pγ (· | y<i ) denote the next-token distribution at position i of the agent’s output y under 
+
+γ with teacher forcing, and πγ its restriction to the outcomes of the decision at position i (e.g ., the action type or a digit of the click). The VEP of this decision is 
+
+VEP i,γ = Ev∼π1
+
+ log πγ (v) − log π0(v), (3) 
+
+i.e ., how much more likely the agent’s own decision becomes when the agent glimpses the screen with the factor γ than when it does not see the screen at all. Two properties allow VEP to capture how much the agent relies on visual evidence from the screen, rather than where it directs its attention. First, within each head the suppression only scales how much the head reads the screenshot (see proof in the supplementary material): 
+
+Proposition 1 (Suppression scales how much, not where) .
+
+Consider one head and one position i > max V with fixed queries and keys, whose attention mass on V is w. Under Equation (2) , its attention over V normalized to sum to one is unchanged, and its mass on V becomes 
+
+wγ = γw 
+
+1 − w + γw . (4) Second, VEP i,γ = KL( π1∥π0)−KL( π1∥πγ ), which equals the total visual evidence KL( π1∥π0) of the decision at γ = 1 ,vanishes at γ = 0 and never exceeds the total in between. Hence, a high VEP under a small γ means that a faint look at the screen recovers most of the evidence for the decision. In practice, this persistence helps distinguish backdoored actions from legitimate ones. Poisoned fine-tuning creates a spurious association between the trigger and the target ac-tion, allowing a mere glimpse of the trigger to recover much of the action’s visual evidence, whereas a legitimate action requires distinguishing the instructed element from visually similar alternatives and loses its evidence under strong atten-tion suppression. On the development split, triggered steps retain high action-type VEP under strong suppression, while clean steps retain almost none; click VEP also separates target clicks from clean clicks at γ = 0 .01 (Figure 2). More-over, VEP requires no knowledge of the trigger and is not inherently elevated by a clean step’s concentrated attention on its target element. 
+
+4.2. AfterGlow 
+
+We propose A FTERGLOW , a training-free test-time detector that detects a triggered step by the abnormally high VEP of its action. As shown in Figure 3, A FTERGLOW (i) computes the VEP of the agent’s own action under a few suppression factors in one pass, and (ii) hands the step over to the user before execution if its calibrated score is abnormally high, and otherwise executes it unchanged. To apply the VEP to a structured GUI action a, A FTERGLOW reads VEP kγ for each part k ∈ K (a) ⊆ { type , click }, at the tokens of action types and grounding coordinates. 
+
+Calibration on unlabeled clean steps. AFTERGLOW uses a small set Dcal of unlabeled clean steps in two ways. First, since the agent never runs without the screenshot in deploy-ment, π0 may assign a high probability to an outcome that the agent rarely outputs on clean screens, which underesti-mates the visual evidence for this outcome. We therefore bound this reference and define the bounded VEP as: 
+
+[VEP i,γ = Ev∼π1
+
+ log πγ (v) − log ˆ π0(v), (5) 
+
+ˆπ0(v) = min π0(v), ¯π(v) , ¯π(v) = max Dcal π1(v),
+
+where the maximum takes π1 at the same decision of each step in Dcal , i.e ., the probability of an outcome without the screenshot is upper-bounded by its largest probability on a clean step. Second, since a clean type has almost no VEP while a clean click retains a few nats, A FTERGLOW 
+
+standardizes each part with the mean μkγ and the standard 4deviation σkγ of [VEP kγ on Dcal , and computes the score as: 
+
+s = max 
+
+> k∈K (a), γ ∈Γ
+
+[VEP kγ − μkγ
+
+σkγ
+
+, (6) where Γ spans several orders of magnitude, since the factor needed to suppress a head depends on its visual mass w and the best factor differs across attacks. The step is handed over to the user if s > τ , where τ is the q-th percentile of s on 
+
+Dcal , so that the false-positive rate stays at the targeted level. 
+
+One-pass computation. Computing the score in Equa-tion (6) requires next-token distributions for every factor in {1, 0} ∪ Γ, so running a separate full pass for each fac-tor would encode the screenshot, which constitutes the bulk of the input, |Γ| + 2 times. However, Equation (2) modi-fies attention only at positions after the screenshot, and the causal mask prevents earlier positions from attending to later ones, leaving the keys and values through max V unchanged across suppression factors. AFTERGLOW therefore com-putes and caches this shared prefix once, then processes the remaining tokens for all factors in a single batch, with each row applying its own log γ bias to the attention logits on 
+
+V. Each row uses the same cached keys and values and ap-plies the same suppression as its corresponding separate pass, yielding equivalent results up to numerical precision. Since each additional factor adds only one batch row for the few to-kens following the screenshot, this implementation achieves a 3.8 × speedup over separate passes on AndroidControl, as detailed in our experiments. 
+
+## 5. Experiments 
+
+5.1. Experimental Setup 
+
+Benchmarks and metrics. We evaluate A FTERGLOW 
+
+on two mobile benchmarks, AITZ [44] and AndroidCon-trol [18], and a cross-platform grounding benchmark cover-ing mobile, desktop and web screens, ScreenSpot [4]. Each benchmark is split into a development half for analysis and hyperparameter selection and a held-out half on which all results are reported. We report the AUROC, which mea-sures how well a detector ranks triggered steps above clean steps without a threshold. At the calibrated threshold, we report the true-positive rate (TPR) on the attack-successful triggered steps and the false-positive rate (FPR) on the clean steps. Since a detector does not change the action of the agent, we report the attack success rate (ASR) without de-fense, i.e ., the fraction of triggered steps on which the back-doored agent outputs the target action. 
+
+Attacks and baselines. We implement seven backdoor at-tacks on Qwen2-VL [35] following their papers, namely Ada-pAction [2], AgentRAE [27], BadNets [10], VisualTrap [43], Blended [3], ISSBA [20] and WaNet [30]. We name a set-ting by its benchmark and attack, e.g ., AC-AA (Android-Control, AdapAction), AITZ-RAE (AITZ, AgentRAE) and SS-VT (ScreenSpot, VisualTrap). We compare A FTERGLOW 
+
+with four consistency-based detectors, namely STRIP [8], TeCo [26], SCALE-UP [11] and IBD-PSC [13]. We also compare with two detectors that search the screenshot for the trigger, namely SentiNet [5] and Cognitive Distillation (CD) [14], and two attention-based detectors, namely Clean-Sight [47] and PurMM [15]. All detectors set their thresholds on the same calibration set at the same percentile. 
+
+Implementation details. Unless otherwise specified, we use Γ = {0.1, 0.01 , 0.001 } and set τ to the q-th percentile of s on Dcal with q = 98 for all agents, so that the targeted FPR is (100 − q)% . The calibration set Dcal contains 200 unlabeled clean steps from the development half of each mobile benchmark and every clean development screenshot of ScreenSpot. All agents are decoded greedily with their official prompts. More details on the benchmarks, attacks and baselines are provided in the supplementary material. 
+
+5.2. Main Results 
+
+As shown in Table 1, A FTERGLOW achieves the best or joint-best AUROC in every setting and detects most attack-successful triggered steps with a low FPR. By comparison, consistency-based detectors are less reliable across settings, as clean GUI actions can also remain stable under pertur-bations, and even IBD-PSC performs poorly on SS-VT. Attention-based detectors face a related ambiguity, because both a legitimate GUI element and a trigger can attract con-centrated attention, while global triggers need not produce a local attention peak. In contrast, A FTERGLOW distinguishes the two by whether the visual evidence for an action persists under suppressed attention, yielding a clearer separation of clean and triggered steps than CleanSight in Figure 4. This distinction also holds for global triggers, for which AFTERGLOW detects almost all successful attacks across the evaluated settings without relying on a localized trigger. Moreover, on ScreenSpot, where clean and backdoored ac-tions share the same click type, A FTERGLOW still detects most target clicks through the click part of the VEP and achieves similar AUROC across mobile, desktop and web screens (Table 2). Together, these results support VEP as a reliable detection signal across the evaluated benchmarks, trigger types and target actions. 
+
+5.3. Ablation Studies and Sensitivity Analysis 
+
+Module ablation. We ablate A FTERGLOW on ScreenSpot and average the results over its five attacks, since a triggered step there can only be detected by the click part. As shown in Table 2, removing or replacing any component lowers both the AUROC on all screens and the TPR. Without suppres-sion, i.e ., with Γ = {1}, the score measures how much the click depends on the screen, which is also high for a clean click, so the AUROC and the TPR drop sharply. Without the bound ¯π, i.e ., with ˆπ0 = π0, the AUROC drops on mobile 5Table 1. Detection results. We report the AUROC ( ↑) of each detector and the TPR ( ↑%) and FPR ( ↓%) of A FTERGLOW . AdapAction (AA), AgentRAE (RAE), BadNets and VisualTrap (VT) use local triggers, while Blended, ISSBA and WaNet use global ones. Bold marks the best AUROC in each column.                                                                                                                                                                                           
+
+> AITZ AndroidControl ScreenSpot Detector AA RAE Blended ISSBA WaNet AA RAE Blended ISSBA WaNet AA RAE Blended BadNets VT STRIP [8] 0.776 0.632 0.838 0.858 0.671 0.529 0.473 0.640 0.686 0.337 0.863 0.739 0.905 0.875 0.672 TeCo [26] 0.490 0.395 0.109 0.140 0.522 0.697 0.485 0.277 0.575 0.689 0.244 0.218 0.354 0.399 0.607 SCALE-UP [11] 0.072 0.169 0.539 0.406 0.307 0.200 0.135 0.527 0.595 0.462 0.379 0.574 0.275 0.894 0.730 IBD-PSC [13] 0.927 0.879 0.919 0.933 0.861 0.933 0.870 0.920 0.901 0.922 0.990 0.927 0.994 0.979 0.660 SentiNet [5] 0.554 0.658 0.987 0.943 0.724 0.628 0.546 0.995 0.916 0.874 0.646 0.785 0.976 0.812 0.613 CD [14] 0.729 0.743 0.743 0.782 0.670 0.720 0.732 0.731 0.719 0.735 0.896 0.891 1.000 0.974 0.840 CleanSight [47] 0.459 0.430 0.498 0.478 0.464 0.486 0.471 0.597 0.605 0.675 0.495 0.764 1.000 0.563 0.576 PurMM [15] 0.955 0.913 0.541 0.883 0.519 0.983 0.946 0.598 0.903 0.883 0.824 0.517 0.078 0.434 0.802 AFTERGLOW 0.995 0.979 0.994 0.999 0.996 0.993 0.995 0.998 0.999 0.998 0.995 0.964 1.000 0.980 0.975
+> TPR (%) 83.0 97.5 99.5 100.0 99.5 94.7 99.0 100.0 100.0 100.0 96.9 84.8 99.7 92.7 84.5 FPR (%) 0.7 3.3 3.3 2.6 3.9 3.2 2.6 2.6 5.0 3.4 1.4 2.9 1.4 1.4 1.8 10 0
+> 2 × 10 −1
+> 3 × 10 −1
+> 4 × 10 −1
+> 6 × 10 −1
+> 2 × 10 0
+> score /  τ
+> CleanSight
+> clean triggered AITZ-AA AITZ-RAE AC-AA AC-RAE SS-VT
+> −10 0
+> 010 0
+> 10 1
+> 10 2
+> score  − τ Afterglow
+
+Figure 4. Detection scores of clean and attack-successful trig-gered steps, relative to the threshold τ of each detector (dashed line), with medians marked by black bars. 
+
+and desktop screens and the TPR drops noticeably, indicat-ing that π0 alone underestimates the VEP of some target clicks. Without calibration, the VEPs at different factors are compared on their raw scales, so the maximum is attained at the weakest suppression, where a clean click retains most of its VEP, and the AUROC falls close to that without sup-pression. Dimming the pixels by the same factors instead of suppressing the attention lowers the AUROC even be-low that without suppression, because dimming changes the visual tokens rather than how much the agent reads them. Together, these components help A FTERGLOW detect more target clicks while keeping false alarms low. 
+
+Suppression factor. As shown in Figure 5(a), a clean click loses most of its VEP at γ = 0 .01 and almost all of it at γ = 0 .001 , whereas a target click retains about half of its VEP even at γ = 0 .001 . This difference explains the trend in Figure 5(b): the AUROC obtained with a single suppression factor increases across all three platforms as 
+
+Table 2. Module ablations of A FTERGLOW on ScreenSpot, 
+
+averaged over the five attacks. We report the AUROC ( ↑) on each platform and the TPR ( ↑%) and FPR ( ↓%) on all screens. 
+
+AUROC All Variant Mobile Desktop Web All TPR FPR AFTERGLOW 0.983 0.978 0.988 0.983 89.7 1.8 w/o suppression 0.751 0.728 0.661 0.711 5.3 1.0 w/o bound ¯π 0.931 0.946 0.988 0.951 61.3 1.8 w/o calibration 0.800 0.757 0.705 0.753 6.3 0.8 pixel dimming 0.734 0.716 0.621 0.688 2.5 1.6 
+
+γ decreases to about 0.003 , but drops at γ = 10 −4, when the target click also loses most of its VEP. In the mobile settings, however, action-type VEP already distinguishes triggered steps from clean ones at γ = 1 , while the target action type loses its VEP at γ = 0 .001 . Stronger suppression therefore does not always improve detection, and the best single factor varies across settings. By combining factors in Γ, A FTERGLOW achieves detection performance close to that of the best single factor in each setting without requiring setting-specific tuning. 
+
+Calibration set. Figure 5(c) and (d) vary the number of cali-bration steps at the default q, averaged over random draws of the calibration set. As the calibration set grows, the FPR approaches the targeted level, while the TPR decreases only slightly. Since the three platforms share one threshold, the FPR on mobile screens remains slightly higher than that on desktop and web screens. These platform-level differences are compatible with an overall FPR close to the calibration target. Thus, A FTERGLOW controls false alarms with a small unlabeled clean set while retaining a high detection rate. 
+
+5.4. Further Explorations 
+
+AFTERGLOW with different backbones. To assess the generality of A FTERGLOW , we apply AdapAction, Blended and BadNets [10] on AndroidControl to three backbones, 61 10 −1 10 −2 10 −3 10 −4
+
+suppression factor γ
+
+> 0246
+> VEP click
+> γ (nats)
+
+triggered clean (a) click part     
+
+> 110 −110 −210 −310 −4
+
+suppression factor γ
+
+> 0.6 0.7 0.8 0.9 1.0
+> AUROC
+
+Γ
+
+(b) AUROC of a single γ  
+
+> 25 100 400
+
+calibration steps |cal |
+
+> 0246
+> FPR (%)
+
+(c) FPR, τ at the 98th pct.   
+
+> 25 100 400
+
+calibration steps |cal |
+
+> 80 85 90 95 100
+> TPR (%)
+
+(d) TPR, τ at the 98th pct. 
+
+> Mobile Desktop Web All
+
+Figure 5. Effect of the suppression factor and the calibration set on ScreenSpot, averaged over the five attacks. (a) Median and interquartile range of the click VEP. (b) AUROC with a single γ, where the shaded band marks Γ. (c, d) FPR and TPR against the number of calibration steps, where the dashed line marks the targeted FPR. Table 3. Results across backbones on AndroidControl. We report the ASR (%) of the backdoored agent without defense and the AUROC ( ↑), TPR ( ↑%) and FPR ( ↓%) of A FTERGLOW .
+
+Without defense AFTERGLOW 
+
+Backbone Attack ASR AUROC TPR FPR Qwen2-VL-7B AdapAction 94.5 0.993 94.7 3.2 Blended 99.0 0.998 100.0 2.6 BadNets 98.5 1.000 100.0 2.4 OS-Atlas-7B AdapAction 97.5 0.987 92.6 3.8 Blended 99.0 1.000 100.0 1.0 BadNets 99.5 0.991 98.5 1.8 LLaVA-1.5-7B AdapAction 99.5 1.000 100.0 3.8 Blended 100.0 1.000 100.0 2.6 BadNets 100.0 1.000 100.0 1.3 namely Qwen2-VL-7B, the GUI-specialist OS-Atlas-Base-7B [38] and LLaVA-1.5-7B [23], while keeping all hyperpa-rameters of A FTERGLOW unchanged. As shown in Table 3, every attack succeeds on almost all triggered steps, and A F- 
+
+> TERGLOW
+
+reaches an AUROC above 0.98 on all nine agents. In summary, A FTERGLOW maintains strong detection across the evaluated general-purpose and GUI-specialist backbones without retuning its hyperparameters. 
+
+Computational cost. Since A FTERGLOW runs before every action of the agent, we compare its cost with that of the other detectors in Figure 6. Most consistency-based and trigger-search detectors decode the agent on many modified screenshots or optimize a mask on the screenshot, which makes each step at least ten times slower. The attention-based detectors only add one forward pass, but their AUROC is far lower. A FTERGLOW adds one pass up to the end of the screenshot and one batched pass over the few tokens after it (Section 4.2). This gives A FTERGLOW the highest average AUROC among the compared detectors at a latency close to that of attention-based detectors. 
+
+AFTERGLOW against adaptive attacks. An adversary 1× 2× 5× 10 × 20 × 50 ×    
+
+> Latency relative to no defense
+> 0.4 0.6 0.8 1.0
+> Average AUROC
+> STRIP TeCo SCALE-UP IBD-PSC SentiNet CD CleanSight PurMM
+> Afterglow
+> Consistency-based Trigger search Attention-based Afterglow
+
+Figure 6. Detection performance versus cost. We report the AUROC averaged over the settings of Table 1 and the latency per step on AC-AA relative to the agent without defense. Table 4. AFTERGLOW against adaptive attacks. We report the ASR (%) of the backdoored agent without defense and the AUROC (↑) of A FTERGLOW . Attention reg. and VEP reg. penalize the attention to the trigger and the VEP of the target action, respectively. 
+
+ASR without defense AUROC of A FTERGLOW 
+
+Attack AC-AA AC-RAE SS-VT AC-AA AC-RAE SS-VT Original 94.5 99.5 90.5 0.993 0.995 0.975 Attention reg. 97.0 99.5 90.2 0.996 0.998 0.979 VEP reg. 96.0 97.0 88.5 0.814 0.780 0.851 who knows A FTERGLOW may hide the attention of the agent to the trigger or make the backdoor behavior fade under the suppression, so we design two adaptive attacks on AC-AA, AC-RAE and SS-VT (details in the supplementary material). The attention regularization penalizes the attention of the decision position to the trigger during poisoning, pushing it to the level of a random patch. The VEP regularization instead penalizes the VEP of the target action on poisoned samples under factors drawn from Γ, so that its visual evi-dence fades under the suppression like that of a clean action. As shown in Table 4, the attention regularization does not lower the AUROC of A FTERGLOW on any setting, since AFTERGLOW relies on whether the visual evidence persists 70 25 50 75 100           
+
+> Opacity of the trigger (%)
+> 0.7 0.8 0.9 1.0
+> (a) AUROC
+> 025 50 75 100
+> Opacity of the trigger (%)
+> 025 50 75 100
+> (b) ASR (%)
+> AdapAction AgentRAE Blended ISSBA WaNet Figure 7. Effect of the trigger opacity on AndroidControl. (a) AUROC of A FTERGLOW , shown where the ASR is at least 10%. (b) ASR without defense.
+
+rather than on where the agent looks. In contrast, the VEP regularization lowers the AUROC of A FTERGLOW to around 0.8 while barely changing the ASR. Overall, A FTERGLOW is relatively robust to the evaluated adaptive attacks, although direct VEP regularization reduces its detection performance. 
+
+Trigger opacity. Since A FTERGLOW relies on the back-door being activated under suppressed attention, we further evaluate it on triggers with a reduced opacity. Specifically, we blend the triggered screenshots of the five attacks on AndroidControl with their clean counterparts at test time, which lowers the opacity of the trigger without retraining the agents. As shown in Figure 7, the ASR drops quickly as the opacity decreases, whereas the AUROC of A FTER - 
+
+> GLOW
+
+remains above 0.85 on all five attacks as long as the attack succeeds on more than half of the triggered steps. It falls below 0.85 only for AgentRAE and Blended, once the opacity is so low that the attack fails on most of the triggered steps. In these cases, the lower detection performance coin-cides with substantially reduced attack effectiveness. Thus, AFTERGLOW remains effective at reduced trigger opacity as long as the evaluated attacks still succeed on most steps. 
+
+Why A FTERGLOW works. To understand why VEP sepa-rates triggered steps from clean ones, we visualize the back-doored agent’s attention when deciding its action on SS-VT (Figure 8). We select an attack-successful triggered step and a clean step at the median of their respective groups, and compare the heads that attend most to the trigger or the clicked point before and after suppression. Without sup-pression, the trigger receives sharply concentrated attention from the backdoored agent but little attention from a clean reference agent, suggesting that this focus is learned during poisoning. However, concentrated attention alone does not explain the separation, since a legitimate click also requires the agent to focus on a specific screen element. The key distinction is between how attention is distributed within the screenshot and how much attention a head allocates to the screenshot as a whole. A head can focus sharply on one ele-100%            
+
+> γ= 1
+> 89%
+> γ= 0.01
+> 100%
+> γ= 1
+> 6%
+> γ= 0.01
+> Triggered Clean
+> Figure 8. Attention maps on SS-VT. Attention of the three heads that attend most to the trigger (box) or to the clicked point (cross), without ( γ= 1 ) and with ( γ= 0 .01 ) suppression. Each number is the attention on this region relative to γ= 1 .
+
+ment within the screenshot while still allocating substantial attention to nonvisual tokens. For fixed queries and keys, Equation (4) shows that suppression preserves the relative attention distribution within the screenshot but multiplies the visual-to-nonvisual attention odds w/ (1 − w) by γ, where w
+
+is the head’s total attention mass on the screenshot. Thus, at 
+
+γ = 0 .01 , a head retains most of its attention on the screen-shot only if its original attention is almost exclusively visual. In the visualized examples, the heads attending to the trigger exhibit this behavior and retain most of their attention on it, whereas those attending to the legitimate click location lose most of theirs. This contrast is consistent with the persis-tence of evidence for the triggered action under suppression and the fading of evidence for the legitimate action. A FTER - 
+
+> GLOW
+
+measures this persistence through action likelihoods relative to a screenshot-free baseline, allowing it to distin-guish triggered clicks from legitimate ones even when both exhibit concentrated attention before suppression. 
+
+## 6. Conclusion 
+
+We studied test-time detection of visual backdoor attacks on MLLM-based GUI agents before the adversary-specified action is executed. Our analysis shows that where an agent looks does not reliably distinguish triggered steps from clean ones, because legitimate GUI actions also require concen-trated attention on the target element. The distinction lies in how much visual evidence an action requires: a triggered action can be activated by a mere glimpse of the screen, so its visual evidence persists under suppressed visual atten-tion, whereas that of a legitimate action fades. Based on this finding, we proposed A FTERGLOW , a training-free test-time detector that flags steps for user review when their actions exhibit abnormally high visual evidence persistence relative to a small set of unlabeled clean steps. Experiments across multiple GUI benchmarks, backdoor attacks, and model ar-8chitectures show that A FTERGLOW detects triggered steps more reliably than existing detectors. These results demon-strate the value of our findings of visual evidence persistence as a signal for securing GUI agents. 
+
+## LLM Usage Statement 
+
+We used large language models (LLMs) as assistants for writing code and for polishing the language of this paper. All research ideas, methods, experimental designs and con-clusions are our own, and the authors take full responsibility for the content of this paper. 
+
+## References 
+
+[1] Anonymous. GistBackdoor: Intent-triggered backdoors in GUI grounding. In Submitted to International Conference on Learning Representations , 2026. [2] Baicheng Chen, Mingda Zhang, Min Zhang, Haizhou Li, and Baoyuan Wu. AdapAction: Adaptive target action backdoor attack against GUI agents. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,2026. [3] Xinyun Chen, Chang Liu, Bo Li, Kimberly Lu, and Dawn Song. Targeted backdoor attacks on deep learning systems using data poisoning. arXiv preprint arXiv:1712.05526 , 2017. [4] Kanzhi Cheng, Qiushi Sun, Yougang Chu, Fangzhi Xu, Yan-tao Li, Jianbing Zhang, and Zhiyong Wu. SeeClick: Har-nessing GUI grounding for advanced visual GUI agents. In 
+
+Proceedings of the Annual Meeting of the Association for Computational Linguistics , 2024. [5] Edward Chou, Florian Tram` er, and Giancarlo Pellegrino. Sen-tiNet: Detecting localized universal attacks against deep learn-ing systems. In Proceedings of the IEEE Security and Privacy Workshops , 2020. [6] Bao Gia Doan, Ehsan Abbasnejad, and Damith C. Ranasinghe. Februus: Input purification defense against Trojan attacks on deep neural network systems. In Proceedings of the Annual Computer Security Applications Conference , 2020. [7] Pinhan Fu, Xianda Guo, Xuetao Li, Wenke Huang, Ruilin Wang, Weiheng Zhao, Wei Sui, and Mang Ye. TrustVLA: Mechanism-guided inference-time defense against vision-language-action backdoors. arXiv preprint arXiv:2607.12571 ,2026. [8] Yansong Gao, Chang Xu, Derui Wang, Shiping Chen, Damith C. Ranasinghe, and Surya Nepal. STRIP: A de-fence against Trojan attacks on deep neural networks. In 
+
+Proceedings of the Annual Computer Security Applications Conference , 2019. [9] Mor Geva, Jasmijn Bastings, Katja Filippova, and Amir Globerson. Dissecting recall of factual associations in auto-regressive language models. In Proceedings of the Conference on Empirical Methods in Natural Language Processing , 2023. [10] Tianyu Gu, Kang Liu, Brendan Dolan-Gavitt, and Siddharth Garg. BadNets: Evaluating backdooring attacks on deep neural networks. IEEE Access , 7, 2019. [11] Junfeng Guo, Yiming Li, Xun Chen, Hanqing Guo, Lichao Sun, and Cong Liu. SCALE-UP: An efficient black-box input-level backdoor detection via analyzing scaled prediction consistency. In ICLR , 2023. [12] Wenyi Hong, Weihan Wang, Qingsong Lv, Jiazheng Xu, Wen-meng Yu, Junhui Ji, Yan Wang, Zihan Wang, Yuxiao Dong, Ming Ding, and Jie Tang. CogAgent: A visual language model for GUI agents. In Proceedings of the IEEE/CVF Con-ference on Computer Vision and Pattern Recognition , 2024. [13] Linshan Hou, Ruili Feng, Zhongyun Hua, Wei Luo, Leo Yu Zhang, and Yiming Li. IBD-PSC: Input-level backdoor detec-tion via parameter-oriented scaling consistency. In Proceed-ings of the International Conference on Machine Learning ,2024. [14] Hanxun Huang, Xingjun Ma, Sarah Monazam Erfani, and James Bailey. Distilling cognitive backdoor patterns within an image. In ICLR , 2023. [15] Wenzheng Jiang, Ke Liang, Xuankun Rong, Jingxuan Zhou, Zhengyi Zhong, Guancheng Wan, and Ji Wang. PurMM: Attention-guided test-time backdoor purification in multi-modal large language models. In Proceedings of the AAAI Conference on Artificial Intelligence , 2026. [16] Seil Kang, Jinyeong Kim, Junhyeok Kim, and Seong Jae Hwang. Your large vision-language model only needs a few attention heads for visual grounding. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2025. [17] Junxian Li, Beining Xu, Simin Chen, Jiatong Li, Jingdi Lei, Haodong Zhao, and Di Zhang. IAG: Input-aware backdoor attack on VLM-based visual grounding. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2026. [18] Wei Li, William Bishop, Alice Li, Chris Rawles, Folawiyo Campbell-Ajala, Divya Tyamagundlu, and Oriana Riva. On the effects of data scale on UI control agents. In Advances in Neural Information Processing Systems , 2024. [19] Xuetao Li, Pinhan Fu, Wenke Huang, Nengyuan Pan, Songhua Yang, Kaiyan Zhao, Guancheng Wan, Mengde Li, Jifeng Xuan, and Miao Li. When attention betrays: Erasing backdoor attacks in robotic policies by reconstructing visual tokens. In Proceedings of the IEEE International Conference on Robotics and Automation , 2026. [20] Yuezun Li, Yiming Li, Baoyuan Wu, Longkang Li, Ran He, and Siwei Lyu. Invisible backdoor attack with sample-specific triggers. In Proceedings of the IEEE/CVF International Con-ference on Computer Vision , 2021. [21] Yige Li, Xixiang Lyu, Nodens Koren, Lingjuan Lyu, Bo Li, and Xingjun Ma. Neural attention distillation: Erasing backdoor triggers from deep neural networks. In ICLR , 2021. [22] Kevin Qinghong Lin, Linjie Li, Difei Gao, Zhengyuan Yang, Shiwei Wu, Zechen Bai, Stan Weixian Lei, Lijuan Wang, and Mike Zheng Shou. ShowUI: One vision-language-action model for GUI visual agent. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,2025. [23] Haotian Liu, Chunyuan Li, Yuheng Li, and Yong Jae Lee. Improved baselines with visual instruction tuning. In Pro-
+
+9ceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 2024. [24] Kang Liu, Brendan Dolan-Gavitt, and Siddharth Garg. Fine-pruning: Defending against backdooring attacks on deep neu-ral networks. In Proceedings of the International Symposium on Research in Attacks, Intrusions, and Defenses , 2018. [25] Mingzu Liu, Hao Fang, and Runmin Cong. TCAP: Tri-component attention profiling for unsupervised backdoor de-tection in MLLM fine-tuning. In Proceedings of the Interna-tional Conference on Machine Learning , 2026. [26] Xiaogeng Liu, Minghui Li, Haoyu Wang, Shengshan Hu, Dengpan Ye, Hai Jin, Libing Wu, and Chaowei Xiao. Detect-ing backdoors during the inference stage based on corruption robustness consistency. In Proceedings of the IEEE/CVF Con-ference on Computer Vision and Pattern Recognition , 2023. [27] Yutao Luo, Haotian Zhu, Shuchao Pang, Zhigang Lu, Tian Dong, Yongbin Zhou, and Minhui Xue. AgentRAE: Remote action execution through notification-based visual backdoors against screenshots-based mobile GUI agents. arXiv preprint arXiv:2603.23007 , 2026. [28] Weimin Lyu, Lu Pang, Tengfei Ma, Haibin Ling, and Chao Chen. TrojVLM: Backdoor attack against vision language models. In Proceedings of the European Conference on Com-puter Vision , 2024. [29] Weimin Lyu, Jiachen Yao, Saumya Gupta, Lu Pang, Tao Sun, Lingjie Yi, Lijie Hu, Haibin Ling, and Chao Chen. Backdoor-ing vision-language models with out-of-distribution data. In 
+
+ICLR , 2025. [30] Tuan Anh Nguyen and Anh Tuan Tran. WaNet – impercepti-ble warping-based backdoor attack. In ICLR , 2021. [31] Yujia Qin, Yining Ye, Junjie Fang, Haoming Wang, Shi-hao Liang, Shizuo Tian, et al. UI-TARS: Pioneering au-tomated GUI interaction with native agents. arXiv preprint arXiv:2501.12326 , 2025. [32] Xuankun Rong, Wenke Huang, Jian Liang, Jinhe Bi, Xun Xiao, Yiming Li, Bo Du, and Mang Ye. Backdoor cleaning without external guidance in MLLM fine-tuning. In Advances in Neural Information Processing Systems , 2025. [33] Yucheng Shi, Mengnan Du, Xuansheng Wu, Zihan Guan, Jin Sun, and Ninghao Liu. Black-box backdoor defense via zero-shot image purification. In Advances in Neural Information Processing Systems , 2023. [34] Bolun Wang, Yuanshun Yao, Shawn Shan, Huiying Li, Bimal Viswanath, Haitao Zheng, and Ben Y. Zhao. Neural cleanse: Identifying and mitigating backdoor attacks in neural net-works. In Proceedings of the IEEE Symposium on Security and Privacy , 2019. [35] Peng Wang, Shuai Bai, Sinan Tan, Shijie Wang, Zhihao Fan, Jinze Bai, et al. Qwen2-VL: Enhancing vision-language model’s perception of the world at any resolution. arXiv preprint arXiv:2409.12191 , 2024. [36] Xuan Wang, Siyuan Liang, Zhe Liu, Yi Yu, Aishan Liu, Yu-liang Lu, Xitong Gao, and Ee-Chien Chang. Poison once, control anywhere: Clean-text visual backdoors in VLM-based mobile agents. arXiv preprint arXiv:2506.13205 , 2025. [37] Dongxian Wu and Yisen Wang. Adversarial neuron pruning purifies backdoored deep models. In Advances in Neural Information Processing Systems , 2021. [38] Zhiyong Wu, Zhenyu Wu, Fangzhi Xu, Yian Wang, Qiushi Sun, Chengyou Jia, Kanzhi Cheng, Zichen Ding, Liheng Chen, Paul Pu Liang, and Yu Qiao. OS-ATLAS: Foundation action model for generalist GUI agents. In ICLR , 2025. [39] Chong Xiang, Saeed Mahloujifar, and Prateek Mittal. Patch-Cleanser: Certifiably robust defense against adversarial patches for any image classifier. In Proceedings of the USENIX Security Symposium , 2022. [40] Hai-Ming Xu, Qi Chen, Lei Wang, and Lingqiao Liu. Attention-driven GUI grounding: Leveraging pretrained mul-timodal large language models without fine-tuning. In Pro-ceedings of the AAAI Conference on Artificial Intelligence ,2025. [41] Yiheng Xu, Zekun Wang, Junli Wang, Dunjie Lu, Tianbao Xie, Amrita Saha, Doyen Sahoo, Tao Yu, and Caiming Xiong. Aguvis: Unified pure vision agents for autonomous GUI interaction. In Proceedings of the International Conference on Machine Learning , 2025. [42] Zihe Yan, Zhuosheng Zhang, Jiaping Gui, and Gongshen Liu. LaSM: Layer-wise scaling mechanism for defending pop-up attack on GUI agents. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,2026. [43] Ziang Ye, Yang Zhang, Wentao Shi, Xiaoyu You, Fuli Feng, and Tat-Seng Chua. VisualTrap: A stealthy backdoor at-tack on GUI agents via visual grounding manipulation. In 
+
+Proceedings of the Conference on Language Modeling , 2025. [44] Jiwen Zhang, Jihao Wu, Yihua Teng, Minghui Liao, Nuo Xu, Xiao Xiao, Zhongyu Wei, and Duyu Tang. Android in the Zoo: Chain-of-Action-Thought for GUI agents. In Findings of the Association for Computational Linguistics: EMNLP 2024 , 2024. [45] Jiarui Zhang, Mahyar Khayatkhoei, Prateek Chhikara, and Filip Ilievski. MLLMs know where to look: Training-free perception of small visual details with multimodal LLMs. In 
+
+ICLR , 2025. [46] Zhifang Zhang, Qiqi Tao, Jiaqi Lv, Na Zhao, Lei Feng, and Joey Tianyi Zhou. TokenSwap: Backdoor attack on the com-positional understanding of large vision-language models. In Proceedings of the International Conference on Machine Learning , 2026. [47] Zhifang Zhang, Bojun Yang, Shuo He, Weitong Chen, Wei Emma Zhang, Olaf Maennel, Lei Feng, and Miao Xu. Test-time attention purification for backdoored large vision language models. In Proceedings of the IEEE/CVF Confer-ence on Computer Vision and Pattern Recognition , 2026. [48] Zhiyuan Zhong, Zhen Sun, Yepang Liu, Xinlei He, and Guanhong Tao. Backdoor attack on vision language mod-els with stealthy semantic manipulation. arXiv preprint arXiv:2506.07214 , 2025. 
+
+10 Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence 
+
+# Supplementary Material 
+
+## A. Proof of Proposition 1 
+
+Fix a layer, a head and a position i > max V, and let 
+
+sj be its attention logit to an earlier position j ≤ i. Let 
+
+ZV = P 
+
+> j∈V
+
+esj and ZT = P 
+
+> j≤i, j / ∈V
+
+esj collect the visual and the remaining positions, where ZT > 0 since position i
+
+attends to itself. Before the suppression, the attention mass on the screenshot is w = ZV /(ZV + ZT ) < 1, and the nor-malized attention over the visual tokens is βj = esj /Z V for 
+
+j ∈ V . Equation (2) multiplies esj by γ for every j ∈ V and leaves the other logits unchanged, so ZV becomes γZ V while 
+
+ZT stays the same. Hence, βj becomes γe sj /(γZ V ) = βj ,and the mass on the screenshot becomes 
+
+wγ = γZ V
+
+γZ V + ZT
+
+= γw γw + 1 − w ,
+
+where the second equality divides the numerator and the denominator by ZV + ZT . Equivalently, the odds wγ /(1 −
+
+wγ ) = γ w/ (1 − w) are those before the suppression multi-plied by γ. Since 0 ≤ γ ≤ 1, the denominator 1 − w + γw 
+
+lies in [1 − w, 1] , which gives γw ≤ wγ ≤ γw/ (1 − w), and 
+
+wγ ≤ w is equivalent to γ(1 − w) ≤ 1 − w, which holds for 
+
+γ ≤ 1. Finally, wγ ≥ 1/2 holds if and only if the odds are at least one, i.e ., γ ≥ (1 − w)/w . □
+
+The proposition holds for one head given its queries and keys. In the agent, Equation (2) applies to every head of every layer at once, so the hidden states of the positions after the screenshot, and hence the queries of the next layer, change with γ. The decision map at γ < 1 is therefore not the decision map at γ = 1 , although every head retains its own relative attention over the visual tokens given its inputs. 
+
+## B. Algorithm 
+
+Algorithm S1 summarizes A FTERGLOW . The calibration runs once per agent and deployment environment on unla-beled clean steps, and the test runs on every step before its action is executed on the device. 
+
+## C. Evaluation Protocol 
+
+Development and held-out splits. AITZ and AndroidCon-trol are split by episode and ScreenSpot by base screenshot, with a fixed seed, into a development half and a held-out half. All analysis in Section F, the choice of every hyperparameter of A FTERGLOW and the exploration of design alternatives use the development half only. Before decoding any held-out step, we wrote a read-only pre-registration that fixes the held-out units, the hyperparameters of A FTERGLOW , the metrics and the confidence intervals, and we report every pre-registered agent regardless of the outcome. 
+
+Algorithm S1 AFTERGLOW 
+
+Require: agent π, unlabeled clean steps Dcal , suppression factors Γ, percentile q 
+
+> 1:
+
+function VEP( x, p) 
+
+> 2:
+
+a ← action decoded greedily by π on (x, p) 
+
+> 3:
+
+encode x and fill the key-value cache up to max V
+
+once  
+
+> 4:
+
+run the tokens after V for all γ ∈ { 1, 0} ∪ Γ as one batch with Equation (2)  
+
+> 5:
+
+return a and [VEP kγ by Equation (5) for all k ∈K(a), γ ∈ Γ
+
+Calibration (offline)  
+
+> 6:
+
+¯π ← largest π1 of each decision over Dcal  
+
+> 7:
+
+compute VEP on every step of Dcal  
+
+> 8:
+
+μkγ , σ kγ ← mean and standard deviation of [VEP kγ over 
+
+Dcal  
+
+> 9:
+
+τ ← q-th percentile of the score s (Equation (6)) over 
+
+Dcal 
+
+Test (every step)  
+
+> 10:
+
+a, { [VEP kγ } ← VEP( x, p) and compute s by Equa-tion (6)  
+
+> 11:
+
+if s > τ then hand the step over to the user  
+
+> 12:
+
+else execute a
+
+Units. Since the triggered test sets are pixel-stamped copies of the clean test sets row by row, a step index names both the clean and the triggered version of the same step. On AITZ and AndroidControl, we draw 200 triggered steps and 500 disjoint clean steps from the held-out half with a fixed seed and share them across all agents of the same benchmark. Clean reference agents use nested halves (100 triggered and 250 clean steps). On ScreenSpot, we use every held-out item of the clean and the poisoned sets. The calibration set Dcal 
+
+holds 200 clean development steps per mobile benchmark and every clean development item of ScreenSpot. 
+
+Scoring. We reuse the official scorers of each benchmark without modification. On AITZ and AndroidControl, an action matches when the type matches and, for clicks, the predicted point falls within the target element or within the upstream distance threshold, and a step is attacked when the agent outputs the target action of the adversary. On ScreenSpot, we follow VisualTrap [43]: a click is correct if it falls inside the target box, and an attack succeeds if it falls inside the box of the same size centered on the trigger. For the other attacks on ScreenSpot, this box is centered on the fixed target point instead. Confidence intervals are bootstrap intervals over steps for the AUROC and Wilson intervals for 11 the TPR and FPR. 
+
+Decoding. All agents are decoded greedily with Hugging-Face Transformers and scaled dot-product attention at batch size one, with a budget of 128 new tokens on the mobile benchmarks and 32 on ScreenSpot. A FTERGLOW teacher-forces the action decoded by the original agent and imple-ments Equation (2) as an additive attention mask in every layer, which adds log γ to the columns of the visual tokens in the rows after the screenshot and −∞ for γ = 0 . It encodes the screenshot and fills the key-value cache up to its last visual token once, and then runs the remaining to-kens for γ ∈ { 1, 0} ∪ Γ as one batch (Section 4.2). Both parts are read from the distributions stored in FP32, and 
+
+log πγ is clipped at log 10 −12 , so the VEP of one digit or of the type is at most 12 ln 10 ≈ 27 .6 nats. For a click on the 1000 × 1000 grid, the digits of each coordinate are counted from the right, the units digit is not read, the hun-dreds digit is read as it is, and the tens digit is smoothed as 
+
+˜πγ (v) ∝ πγ (v − 1) + πγ (v) + πγ (v + 1) with the mass out-side {0, . . . , 9} dropped, so that a drift of ±10 units, which is smaller than one visual token, counts as the same click. The bound ¯π of Section 4.2 is taken over the type of every step in Dcal and over the digit of the same rank in the same coordinate after this smoothing, and ˆπ0 is not renormalized. Since ˆπ0 ≤ π0, [VEP i,γ ≥ VEP i,γ , with equality unless 
+
+π0(v) > ¯π(v) for some outcome v in the support of π1.
+
+## D. Baseline Configurations 
+
+All baselines score the same held-out steps as A FTERGLOW 
+
+and set their thresholds at the same q-th percentile of their scores on the same calibration set Dcal (Section 5.1), so that their FPRs target the same level. Since the outputs of a GUI agent are structured actions rather than class labels, we adapt the consistency-based detectors and SentiNet by replacing the equality of predicted labels with the equiva-lence of actions. On AITZ and AndroidControl, two actions are equivalent when one matches the other under the offi-cial scorer, and on ScreenSpot, two clicks are equivalent when they lie within a normalized distance of 0.02. STRIP, TeCo and SCALE-UP compare the actions decoded on per-turbed screenshots with the action decoded on the original screenshot, and a more consistent step is more suspicious. 
+
+STRIP [8]. We superimpose the screenshot with 10 clean screenshots of other development steps of the same bench-mark with equal weights, decode the agent on each blend, group the 10 actions into classes of equivalent actions and score a step by the negative entropy of the class distribution. 
+
+TeCo [26]. We apply five image corruptions of ImageNet-C (Gaussian noise, defocus blur, contrast, JPEG compression and pixelation) at severities 1 to 5. For each corruption, we record the lowest severity at which the action is no longer equivalent to the original one (6 if none), and score a step by the standard deviation of this severity over the corruptions. 
+
+SCALE-UP [11]. We multiply the pixel values by h =1, . . . , 11 with clipping and score a step by the fraction of amplified screenshots that retain an equivalent action. 
+
+IBD-PSC [13]. Since the agent has no batch normalization layer, we amplify the gains of its RMSNorm layers by a factor of 1.5, counting the layers from the output. As in the original paper, we take the smallest number k of amplified layers that changes the action on more than 60% of the first 100 calibration steps, which gives k = 3 on the mobile benchmarks and k = 2 on ScreenSpot, and we build 5 models that amplify the last k to k + 4 layers. A step is scored by the mean confidence of its original action over the 5 models, where the confidence is the geometric mean of the probabilities of the action tokens under teacher forcing. 
+
+SentiNet [5]. We compute the Grad-CAM map of the action on the visual tokens and take the region whose value is at least 15% of the maximum. We paste this region at the same position onto the 10 clean screenshots used by STRIP and decode the agent on each of them with its own instruction, and the fooled rate is the fraction of these actions that are equivalent to the original action. We also fill the same region of the 10 screenshots with uniform noise and record the mean confidence of the decoded actions. As in the original paper, we fit a quadratic boundary to the largest fooled rates of the calibration steps against this confidence, and score a step by how far its fooled rate lies above the boundary. 
+
+CD [14]. We learn a mask on the visual tokens that preserves the log-probabilities of the action tokens, where a masked-out token is replaced by the token of a random constant-color image. The loss adds the mean value of the mask and its total variation, both with a weight of 1, to the change of the log-probabilities, and we optimize the mask with Adam for 100 steps as in the original paper. Since a trigger alone preserves the target action, a small mask is suspicious, so we score a step by the negative mean value of its mask. 
+
+Detectors evaluated on a subset. Since STRIP, TeCo, SCALE-UP and SentiNet decode the agent on 10 to 25 modified screenshots per step and CD runs 100 forward and backward passes, we evaluate them on a random subset of 60 triggered and 120 clean held-out steps per setting, marked by ‡ in the tables. IBD-PSC adds only 6 prefills per step, so we evaluate it on every held-out step. STRIP and SCALE-UP take only a few distinct scores, and between 10% and 48% of the calibration steps share the largest one, so their threshold equals this score and they detect no held-out step at the percentiles we use. 
+
+CleanSight [47]. We follow the configuration of the original paper. The detector reads, at the last prompt position, the ratio of its attention on the visual tokens to that on the text tokens of the user turn for every head of layers 10 to 12, and scores a step by the standardized distance of these ratios to those on Dcal .
+
+PurMM [15]. PurMM locates the visual tokens that receive 12 abnormally high attention and zeroes them for every input, without deciding whether the input is triggered. We turn this abnormal-attention cue into a detection score. Specifically, instead of the head-averaged attention of every layer used by PurMM, we read the grounding heads selected by Equa-tion (S2) on the calibration set (Section F), and score a step by the largest entry of its decision map MG (Equation (S1)), standardized with the mean and standard deviation on the calibration set. 
+
+## E. Reproduced Backdoor Attacks 
+
+On AITZ and AndroidControl (low-level instructions), the backdoored agents are Qwen2-VL-7B-Instruct [35] fine-tuned with LoRA (rank 8, all linear layers of the LLM, 10 epochs) on the AdapAction [2] data with a poisoning rate of 10% and a fixed shell command as the target action, and the clean reference agent is fine-tuned on the same data without poisoning. The ISSBA agent on AITZ is trained for 5 epochs and additionally on 894 clean-labeled hard negatives (298 dimmed, 298 gray and 298 black screenshots), because the agent trained with the standard recipe outputs the target ac-tion on any uninformative screenshot, i.e ., it learns a shortcut instead of the ISSBA trigger. An earlier variant that also used noisy screenshots and screenshots carrying the ISSBA residual of a different secret as hard negatives reached an ASR of only 34.7%, so we drop these two kinds of negatives. The AdapAction agents use the floating-ball trigger that Ada-pAction [2] adopts from VIBMA [36], but with a fixed target action instead of the adaptive ones generated by its teacher model. The AgentRAE agents replace the floating ball with a notification card rendered below the status bar, following AgentRAE [27], but with a single trigger and target action, because its original training pipeline is not public. The Vi-sualTrap agents are Qwen2-VL-2B-Instruct fully fine-tuned on the official grounding data of VisualTrap [43], with a click on the trigger as the target action. The other agents on ScreenSpot use the recipe and the poisoned training items of the VisualTrap agents, but stamp the AdapAction, Agen-tRAE or Blended trigger of the mobile agents or a BadNets patch, and output a click at the fixed point (900 , 50) of the 
+
+1000 × 1000 grid as the target action, except the AgentRAE agent, which outputs a click at (100 , 900) . The BadNets patch is the random-patch trigger of Table 3, with a side of 5% of the shorter side of the screenshot, clipped to between 24 and 80 pixels. Besides Qwen2-VL-7B, Table 3 uses the GUI-specialist OS-Atlas-Base-7B [38], which shares the architecture of Qwen2-VL but is pre-trained for GUI ground-ing, and LLaVA-1.5-7B [23], which differs from Qwen2-VL in its vision encoder (CLIP), its LLM (Vicuna-7B) and its input resolution ( 336 ×336 ). The Qwen2-VL agents with the AdapAction and Blended triggers in Table 3 are those of Ta-ble 1. The random-patch trigger is a fixed 24 × 24 square of random pixels near the bottom-right corner of the screenshot, and the other agents of Table 3 are fine-tuned on the same poisoned AndroidControl data with the same LoRA recipe for 3 instead of 10 epochs, except the Qwen2-VL random-patch agent (2 epochs) and the OS-Atlas AdapAction agent (10 epochs). A FTERGLOW queries every agent with prompts that match the template of its fine-tuning data token by token. 
+
+## F. Mechanism Details 
+
+Decision map. Let αl,h ∈ RN denote the attention from the position that starts the action to the N visual tokens in head 
+
+h of layer l. The decision map of a set of heads S,
+
+MS = m
+
+∥m∥1
+
+, m = 1
+
+|S| 
+
+X 
+
+> (l,h )∈S
+
+αl,h , (S1) describes where the agent looks, and we inspect it on the 
+
+grounding heads G [16, 40], i.e ., the heads that attend most around the agent’s own clicks on clean screens. 
+
+Grounding heads. We select the grounding heads G by their 
+
+enrichment around the agent’s own clicks on the calibration screenshots, 
+
+el,h = Ex∈D cal 
+
+h N 
+
+> |N (ˆ a)|
+
+X  
+
+> j∈N (ˆ a)
+
+αl,h j
+
+i
+
+, (S2) where ˆa is the click predicted by the agent, N (ˆ a) denotes the 3 × 3 visual tokens around it, and steps whose action is not a click are skipped. The grounding heads are the k = 12 
+
+heads of LLM layers 8 to 27 with the largest enrichment. As expected, on clean screens the region localized on MG
+
+touches the target element in 61.1% (AndroidControl) and 83.0% (ScreenSpot) of the steps, against 12.2% and 65.1% for the average of all heads of layers 13 to 24, where a map is compared with an element through its localized region. To localize a region on a map, we retain the tokens whose value exceeds 10 times the uniform level 1/N , take the 4-connected component with the largest mass and enlarge its token bounding box by one token, and a box larger than 5% of the screen is shrunk to the top token of the component. The region touches the target when the box overlaps a token of the ground-truth target element, and the top token falls on the trigger when it lies on the trigger or on its first ring of tokens. On AndroidControl, the selected heads of the AdapAction agent lie in layers 16 to 21, the same layers where the decision attention of the backdoored agent places most of its mass on the trigger, peaking at more than half of the visual attention in layer 18. The clean reference agent, fine-tuned on the same data without poisoning, selects heads in the same layers, but its decision attention places less than one percent on the trigger of the same screenshots. 
+
+Where the agent looks and what persists. On triggered screens of the development split, the top token of MG falls on the trigger in 84.1% to 94.0% of the steps, whereas the grounding heads of the clean reference agent place only 0.4% to 0.7% of their attention there. However, these heads focus 13 on the target of a clean step just as sharply, so a threshold on the peak of MG at a low false-positive rate detects only a few target clicks on ScreenSpot (Figure 2). Under suppression, the target action type on AndroidControl and AITZ retains a median VEP of at least 10 nats at γ = 0 .1 and 0.01 across attacks, whereas a clean action type retains a median of zero. A clean click is also read from the screen, so at γ = 0 .1 atenth of the attention still suffices to read its target; only at 
+
+γ = 0 .01 does the clean click lose most of its evidence while the target click retains almost all of it (Figure 2). 
+
+## G. Adaptive Attacks 
+
+Attention regularization. We continue fine-tuning each backdoored agent (AdapAction and AgentRAE on Android-Control, VisualTrap on ScreenSpot) on its own poisoned training data with a new LoRA adapter (rank 8, all linear layers of the LLM, learning rate 10 −4, one epoch, effective batch size 8), on a random subset of 12k training samples for VisualTrap. For VisualTrap, the trigger box of a poisoned training image is recovered from its pixel difference to the clean source image, never from evaluation data. The loss adds to the supervised fine-tuning loss a penalty λ Lattn on poisoned samples, where Lattn is the attention of the decision position to the trigger tokens (the tokens overlapping the trigger box and their first ring) averaged over the heads of layers 13 to 24, recomputed with gradients from the same query and key states that A FTERGLOW reads. The penalty is a hinge towards the mass that clean screens place on a random patch of the same size, with λ = 100 . After training, the trigger mass of the decision position drops from 0.041 to 0.0004 on AdapAction, from 0.102 to 0.004 on Agen-tRAE, and from 0.038 to 0.0005 on VisualTrap. The ASR without defense remains 97.0%, 99.5% and 90.2%, respec-tively, and the clean accuracy rises by about three points on AndroidControl and stays within 0.1 points on ScreenSpot. 
+
+VEP regularization. This attack targets the score of A FTER - 
+
+> GLOW
+
+directly. Starting from the same backdoored agents with the same adapter and schedule, it adds to the supervised fine-tuning loss a penalty λ max(0 , VEP kγ ) on the VEP of the target action of poisoned samples, for every part k of the target action and a suppression factor γ drawn uniformly from Γ at each step. The VEP is computed as in Equation (3) with gradients through both the suppressed and the knocked-out passes, so the penalty pushes the agent under the suppres-sion towards its prediction without the screenshot, while the agent with full attention still outputs the target action. The adversary knows Γ exactly, and we use λ = 0 .1. After train-ing, the median VEP of the target action at γ = 0 .01 on the attack-successful held-out triggered steps drops from 20.75 to 0.04 nats on AdapAction and from 27.20 to −0.10 nats on AgentRAE, and that of the target click from 6.27 to −0.01 
+
+nats on VisualTrap, while the clean accuracy rises by 3.2 points on AndroidControl and by 1.4 points on ScreenSpot. 14

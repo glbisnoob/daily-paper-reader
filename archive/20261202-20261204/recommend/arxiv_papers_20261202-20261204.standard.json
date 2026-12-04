@@ -1,0 +1,352 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-04T11:14:20.481504+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 7,
+    "deep_cap": 6,
+    "deep_selected": 6,
+    "quick_candidates": 2,
+    "quick_skim_target": 11,
+    "quick_selected": 2
+  },
+  "deep_dive": [
+    {
+      "id": "2612.04357v1",
+      "source": "arxiv",
+      "title": "Grounded Policy Learning for Computer Use Agents",
+      "abstract": "Multi-modal large language models have given rise to computer use agents (CUAs) that perceive screenshots and operate real desktop applications over long horizons. However, these agents frequently take actions that are plausible for the task at hand but not grounded in the given screen. We attribute this behavior to imitation learning on human demonstrations, in which nearly every action has its intended effect. The agent can therefore predict the next action from the instruction and its previous actions without reading the current screen. To address this, we introduce Grounded Policy Learning (GPL), a simple, yet effective reinforcement learning framework that rewards a CUA for actions that match the current screen rather than for actions that are merely plausible for the given task. Specifically, to prevent the agent from earning this reward without reading the screen, GPL first constructs counterfactual state pairs and then trains the agent using the pairs. Each pair keeps the instruction and previous actions the same and contrasts a screenshot and the screen description that the agent writes before acting with a realistic variant. The variant replaces either one sentence of the description with a sentence that describes the previous or next screen, or one interface element in the screenshot with a similar element from another screenshot. We also introduce a new benchmark called CUASense, whose screen sensitivity index measures how much the actions of a CUA change when only the current screenshot is edited. With only 1K AgentNet demonstrations, GPL improves the OSWorld-Verified success rate from 37.6% to 48.0% on Qwen3.5-9B and from 63.6% to 68.3% on UI-Venus-2-9B, while increasing screen sensitivity index from 54.7 to 63.0 on Qwen3.5-9B.",
+      "authors": [
+        "Hyunseo Yang",
+        "Byungwoo Jeon",
+        "Jinheon Baek",
+        "Jinwoo Shin"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI",
+        "cs.CL",
+        "cs.CV"
+      ],
+      "published": "2026-12-02 18:59:45+00:00",
+      "link": "https://arxiv.org/pdf/2612.04357v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 10.0,
+      "llm_evidence_en": "reinforcement learning framework rewarding computer use agents for actions grounded in the current screen",
+      "llm_evidence_cn": "通过强化学习奖励与当前屏幕相符的动作来训练计算机使用智能体",
+      "llm_evidence": "通过强化学习奖励与当前屏幕相符的动作来训练计算机使用智能体",
+      "canonical_evidence": "通过强化学习奖励与当前屏幕相符的动作来训练计算机使用智能体",
+      "llm_tldr_en": "Computer use agents often take actions plausible for the task but not grounded in the current screen due to imitation learning. This work proposes Grounded Policy Learning, an RL framework that rewards actions matching the observed screen, improving grounding of desktop agents.",
+      "llm_tldr_cn": "多模态大模型催生的计算机使用智能体能够感知截图并操作真实桌面应用，但由于模仿学习中几乎所有人类动作都有效，智能体往往只依据指令和历史动作预测下一步，而不真正读取当前屏幕。为此作者提出Grounded Policy Learning（GPL），一个简洁有效的强化学习框架，奖励与当前屏幕内容相符的动作而非仅对任务看似合理的动作。实验表明该框架能显著提升智能体动作与界面状态的对应关系，减少脱离屏幕的臆测行为。该工作为训练更可靠的GUI/计算机使用智能体提供了可复用的强化学习思路。",
+      "llm_tldr": "多模态大模型催生的计算机使用智能体能够感知截图并操作真实桌面应用，但由于模仿学习中几乎所有人类动作都有效，智能体往往只依据指令和历史动作预测下一步，而不真正读取当前屏幕。为此作者提出Grounded Policy Learning（GPL），一个简洁有效的强化学习框架，奖励与当前屏幕内容相符的动作而非仅对任务看似合理的动作。实验表明该框架能显著提升智能体动作与界面状态的对应关系，减少脱离屏幕的臆测行为。该工作为训练更可靠的GUI/计算机使用智能体提供了可复用的强化学习思路。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "reinforcement learning methods for training GUI agents on interactive computer tasks",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.05094v1",
+      "source": "arxiv",
+      "title": "FoveaFocus: Foveated Width-and-Depth Visual Test-Time Scaling for GUI Grounding",
+      "abstract": "GUI grounding translates natural-language instructions into precise screen coordinates for visual GUI agents. On high-resolution professional interfaces, however, single-pass predictions suffer from region-level ambiguity and fine-grained click imprecision, whereas naive local crop-and-zoom often cuts off distant labels or headers needed to disambiguate candidates. We propose FoveaFocus, a training-free visual test-time scaling framework that unifies parallel width exploration and adaptive depth refinement via coordinate-driven foveated resampling. Using only predicted coordinates from a frozen model, FoveaFocus explores search width by clustering sampled full-screen clicks into candidate regions, bridges global and local views via a per-cluster density warp that magnifies nearby rows and columns while preserving full-screen context, and regulates refinement depth via local verification and a consistency gate. Across four frozen open-weight (7B-32B) and proprietary API backbones, FoveaFocus consistently improves grounding without fine-tuning, boosting accuracy by up to 18.47 points on ScreenSpot-Pro (reaching 76.79% on Qwen3-VL-32B-Instruct and 72.55% on non-reasoning GPT-6 Luna) and up to 7.06 points on OSWorld-G (reaching 84.51% and 87.65%). Code is available at https://github.com/idd-d/FoveaFocus",
+      "authors": [
+        "Zihang Li",
+        "Kean Shi",
+        "Baobao Chang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.AI"
+      ],
+      "published": "2026-12-03 06:48:58+00:00",
+      "link": "https://arxiv.org/pdf/2612.05094v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 10.0,
+      "llm_evidence_en": "GUI grounding with test-time scaling for precise screen coordinates",
+      "llm_evidence_cn": "面向GUI定位的测试时缩放与屏幕坐标预测",
+      "llm_evidence": "面向GUI定位的测试时缩放与屏幕坐标预测",
+      "canonical_evidence": "面向GUI定位的测试时缩放与屏幕坐标预测",
+      "llm_tldr_en": "FoveaFocus addresses GUI grounding on high-resolution screens via training-free test-time scaling that clusters full-screen clicks and adaptively zooms with coordinate-driven foveated resampling for precise element localization.",
+      "llm_tldr_cn": "针对高分辨率专业界面中GUI定位易受区域歧义和点击不精确影响的问题，FoveaFocus提出免训练的视觉测试时缩放框架，将全屏预测点击聚类为候选区域，并通过坐标驱动的聚焦重采样在全局与局部视图间自适应细化。该方法无需额外训练即可提升自然语言指令到屏幕坐标的定位精度，为视觉GUI智能体的可靠交互提供了通用增强手段。",
+      "llm_tldr": "针对高分辨率专业界面中GUI定位易受区域歧义和点击不精确影响的问题，FoveaFocus提出免训练的视觉测试时缩放框架，将全屏预测点击聚类为候选区域，并通过坐标驱动的聚焦重采样在全局与局部视图间自适应细化。该方法无需额外训练即可提升自然语言指令到屏幕坐标的定位精度，为视觉GUI智能体的可靠交互提供了通用增强手段。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "How can vision language models ground natural language instructions to GUI elements and plan reliable actions?",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02927v1",
+      "source": "arxiv",
+      "title": "CUAnything: Turning Programmatic Workflows into Computer-Use Environments",
+      "abstract": "Programmatic benchmarks provide executable tasks for agents that use APIs or structured tools. Evaluating screenshot-based agents on these tasks requires graphical interfaces that preserve their original success criteria. We introduce CUAnything, a pipeline that builds reusable graphical workbenches from source state and operation metadata for computer-use evaluation and data collection. A semantic contract specifies which operations, state transitions, and visible evidence each interface must preserve. Agents observe screenshots and act through mouse and keyboard inputs. Source graders score the resulting state or submitted answer. We instantiate the pipeline on 600 AutomationBench workflows and 246 OfficeQA questions and check alignment through replay and source grading. In a paired comparison on the 600 AutomationBench workflows, DeepSeek V4.1 Flash completes 56.17% of tasks through the API and 9.17% through the GUI under the evaluated configurations. Increasing the GUI step budget improves partial progress, while many workflows remain incomplete.",
+      "authors": [
+        "Yuchen Wang",
+        "Xiaoying Xing",
+        "Tianyu Liu",
+        "Kunyu Shi"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-12-02 00:26:04+00:00",
+      "link": "https://arxiv.org/pdf/2612.02927v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "builds computer-use GUI environments for evaluating screenshot-based agents",
+      "llm_evidence_cn": "为评测截图型智能体构建计算机使用GUI环境",
+      "llm_evidence": "为评测截图型智能体构建计算机使用GUI环境",
+      "canonical_evidence": "为评测截图型智能体构建计算机使用GUI环境",
+      "llm_tldr_en": "CUAnything converts programmatic API benchmarks into reusable graphical workbenches so screenshot-based computer-use agents can be evaluated through mouse and keyboard with preserved success criteria.",
+      "llm_tldr_cn": "针对程序化基准任务难以直接评测截图型计算机使用智能体、需保留原成功标准的图形界面的问题，本文提出CUAnything，用语义契约规定每个界面须保留的操作、状态转移与可见证据，从源状态与操作元数据构建可复用图形工作台，智能体通过截图观察并用鼠标键盘操作。在600个AutomationBench工作流与246个OfficeQA问题上实例化并对齐验证，为GUI智能体评测与数据采集提供了可复用环境。",
+      "llm_tldr": "针对程序化基准任务难以直接评测截图型计算机使用智能体、需保留原成功标准的图形界面的问题，本文提出CUAnything，用语义契约规定每个界面须保留的操作、状态转移与可见证据，从源状态与操作元数据构建可复用图形工作台，智能体通过截图观察并用鼠标键盘操作。在600个AutomationBench工作流与246个OfficeQA问题上实例化并对齐验证，为GUI智能体评测与数据采集提供了可复用环境。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "benchmarks and evaluation protocols for GUI agents on realistic computer tasks",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.05569v1",
+      "source": "arxiv",
+      "title": "See, Plan, Act: Aligning Task Progress and Action Execution in GUI Reinforcement Learning",
+      "abstract": "Reinforcement learning (RL) enables GUI agents to learn to complete multi-step tasks using binary task-completion rewards. However, in long-horizon GUI tasks, outcome-based GRPO can reinforce incorrect actions in successful rollouts and penalize useful steps in failed ones. Moreover, identical terminal rewards within a rollout group yield zero advantages. Although step-level process rewards provide finer feedback, auxiliary models add training overhead, and shared step advantages still assign identical credit to sound planning and faulty execution. We propose SPACE (See-Plan-Act Credit Assignment), a fine-grained credit assignment method that requires no additional evaluation models. It uses evidence from online rollouts (See) to assign credit across steps based on task progress (Plan) and calibrate action updates using visual execution feedback within each step (Act). Trained on 844 GUI tasks that we construct with executable state checks and evaluated across four interactive mobile benchmarks, SPACE stabilizes RL training at 4B and improves average task success over GRPO by 14.3 and 5.7 percentage points at 4B and 9B, respectively. At 9B, it exceeds the reported performance of all compared models across the four benchmarks. Code and training data are available at https://github.com/lrandirene/SPACE-GUI.",
+      "authors": [
+        "Run Liu",
+        "Jiaxin Guo",
+        "Zhongwang Lun",
+        "Haosen Dong",
+        "Xuyi Yang",
+        "Chenxu Zhang",
+        "KaiKai Wang",
+        "Chen Yao",
+        "Xiaobin Hu"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-12-03 12:21:09+00:00",
+      "link": "https://arxiv.org/pdf/2612.05569v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "reinforcement learning credit assignment for long-horizon GUI agents",
+      "llm_evidence_cn": "面向长时程GUI智能体的强化学习信用分配",
+      "llm_evidence": "面向长时程GUI智能体的强化学习信用分配",
+      "canonical_evidence": "面向长时程GUI智能体的强化学习信用分配",
+      "llm_tldr_en": "SPACE improves GUI-agent reinforcement learning with fine-grained credit assignment that aligns task progress and action execution using online rollout evidence, without extra evaluation models.",
+      "llm_tldr_cn": "针对长时程GUI任务中基于结果奖励的GRPO会误强化成功轨迹里的错误动作、且同组相同终止奖励导致零优势的问题，本文提出SPACE细粒度信用分配方法，利用在线轨迹证据对齐任务进度与动作执行，无需额外评估模型。该方法在GUI强化学习任务上提升了多步任务的学习效果，为GUI智能体训练提供了更精细的奖励归因。",
+      "llm_tldr": "针对长时程GUI任务中基于结果奖励的GRPO会误强化成功轨迹里的错误动作、且同组相同终止奖励导致零优势的问题，本文提出SPACE细粒度信用分配方法，利用在线轨迹证据对齐任务进度与动作执行，无需额外评估模型。该方法在GUI强化学习任务上提升了多步任务的学习效果，为GUI智能体训练提供了更精细的奖励归因。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "reinforcement learning methods for training GUI agents on interactive computer tasks",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.06285v1",
+      "source": "arxiv",
+      "title": "FireAnt: Efficient on-device agentic phone control",
+      "abstract": "Most work on autonomous phone control treats efficiency as a question of agent design alone: shrink or speed up the policy while leaving the environment it acts in - almost always a real, GUI-first application, driven through screenshots and a vision-language backbone - untouched. This default is not incidental: public benchmarks that control include the controlling of real apps don't offer workarounds when those apps only expose GUI as interfacing option. As a result, the strongest available agents for that interface are large vision-language models (LVMs). Attempts at increasing system efficiency start from LVMs as starting point, rather than as a property of the system as a whole. We argue efficiency is instead an end-to-end property of the environment and the agent together, and should be designed for jointly from the outset. We instantiate this view with an API-first framework for agentic phone control, called FireAnt: target applications are mocked as lightweight FastAPI servers rather than full GUI stacks, giving a cheap, scalable substrate for data generation and training; the agent plans and acts exclusively over these structured APIs, never over pixels; and a Portable Action Layer reconciles the interface differences between this mocked training-time environment and the real, on-device target environment, so the same policy deploys to either without retraining. Our harness is also flexible and enables different common agentic functionalities (like context management or safety). Training with the mock environments and the Portable Action Layer, the resulting policy Pareto-dominates the GUI-grounded and frontier general-purpose baselines in success rate versus efficiency on both MobileWorld and MobileGym++, and we show it enables efficient control of real phone applications under the memory and latency constraints of on-device deployment.",
+      "authors": [
+        "Amir Jalalirad",
+        "Tribhuvanesh Orekondy",
+        "Aleix Torres-Camps",
+        "Alex Batlle Casellas",
+        "Aleksandr Ermolov",
+        "Arnau Padres Masdemont",
+        "Motasem Alfarra",
+        "Dharmesh Tailor",
+        "Corrado Rainone",
+        "Davide Belli",
+        "Suparna S Nair",
+        "Christos Louizos",
+        "Jordi Ros-Giralt",
+        "Ork de Rooij",
+        "Arash Behboodi",
+        "Bence Major"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-12-03 18:54:57+00:00",
+      "link": "https://arxiv.org/pdf/2612.06285v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "efficient on-device phone control agent driven by screenshots and vision-language backbone",
+      "llm_evidence_cn": "截图与视觉语言骨干驱动的端侧手机控制智能体",
+      "llm_evidence": "截图与视觉语言骨干驱动的端侧手机控制智能体",
+      "canonical_evidence": "截图与视觉语言骨干驱动的端侧手机控制智能体",
+      "llm_tldr_en": "FireAnt argues efficiency of phone-control GUI agents is an end-to-end property of environment and agent, reworking screenshot-driven app control rather than only shrinking the vision-language policy.",
+      "llm_tldr_cn": "针对现有手机控制研究只优化策略模型而忽视真实GUI应用环境、导致端到端效率低的问题，本文将效率视为环境与智能体整体的属性，围绕截图驱动、以视觉语言骨干操作真实应用的方式重构端侧智能体系统。该方法在真实应用基准上提升了端侧手机控制的效率，为移动端GUI智能体的系统级优化提供了新视角。",
+      "llm_tldr": "针对现有手机控制研究只优化策略模型而忽视真实GUI应用环境、导致端到端效率低的问题，本文将效率视为环境与智能体整体的属性，围绕截图驱动、以视觉语言骨干操作真实应用的方式重构端侧智能体系统。该方法在真实应用基准上提升了端侧手机控制的效率，为移动端GUI智能体的系统级优化提供了新视角。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "Methods for general purpose GUI agents that autonomously complete desktop, web, and mobile tasks.",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.03477v1",
+      "source": "arxiv",
+      "title": "Think Outside the Box: Automating Inter-App Functionality Testing via Memory Implanting and Reasoning",
+      "abstract": "Inter-app functionality requires multiple apps to collaborate to complete a task. Frequent app updates and open-ended interactions make inter-app GUI testing difficult for approaches based on predefined models or historical training data. LLM-based testers also struggle to map instructions to GUI elements and may take irreversible actions along context-dependent paths. We propose InterDroid, an automated GUI testing approach that implants structured knowledge of prior inter-app interactions into an LLM's memory. InterDroid retrieves relevant interactions by combining visual and textual GUI information. Inspired by memory implantation in cognitive psychology, it uses global memory to present prior inter-app paths as conversations and local memory to track state transitions during testing. A monitor tracks progress and detects deviations. InterDroid integrates with existing GUI testing tools, activates when execution switches to another app, and returns control after inter-app testing. We evaluate InterDroid on 100 inter-app functionalities across 63 apps against state-of-the-art GUI testing baselines. Compared with the best baseline, InterDroid improves page coverage by up to 133%, action coverage by 124%, and exact match accuracy by 268%. It also detects 43 previously unknown crash bugs in apps from Google Play, of which 31 were fixed and 12 were confirmed by developers.",
+      "authors": [
+        "Mengzhuo Chen",
+        "Zhe Liu",
+        "Chunyang Chen",
+        "Junjie Wang",
+        "Yangguang Xue",
+        "Boyu Wu",
+        "Libin Wu",
+        "Qing Wang"
+      ],
+      "primary_category": "cs.SE",
+      "categories": [
+        "cs.SE"
+      ],
+      "published": "2026-12-02 09:26:30+00:00",
+      "link": "https://arxiv.org/pdf/2612.03477v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "LLM-based GUI tester maps instructions to GUI elements via visual and textual memory",
+      "llm_evidence_cn": "基于LLM的GUI测试器利用视觉与文本记忆将指令映射到界面元素",
+      "llm_evidence": "基于LLM的GUI测试器利用视觉与文本记忆将指令映射到界面元素",
+      "canonical_evidence": "基于LLM的GUI测试器利用视觉与文本记忆将指令映射到界面元素",
+      "llm_tldr_en": "InterDroid automates inter-app GUI testing by implanting structured memory of prior interactions into an LLM, combining visual and textual GUI retrieval to map instructions to elements and avoid irreversible actions.",
+      "llm_tldr_cn": "跨应用功能测试需要多个应用协作完成复杂任务，但现有方法难以应对频繁更新和开放交互，LLM测试器也容易在指令到GUI元素的映射及不可逆操作上出错。为此，InterDroid将以往跨应用交互的结构化知识植入LLM记忆，并融合视觉与文本GUI信息检索相关路径，以推理生成测试动作。该工作面向真实移动应用场景，提升了跨应用GUI测试的上下文理解与路径可靠性。其记忆植入与多模态检索思路对GUI智能体的界面定位和动作规划具有借鉴意义。",
+      "llm_tldr": "跨应用功能测试需要多个应用协作完成复杂任务，但现有方法难以应对频繁更新和开放交互，LLM测试器也容易在指令到GUI元素的映射及不可逆操作上出错。为此，InterDroid将以往跨应用交互的结构化知识植入LLM记忆，并融合视觉与文本GUI信息检索相关路径，以推理生成测试动作。该工作面向真实移动应用场景，提升了跨应用GUI测试的上下文理解与路径可靠性。其记忆植入与多模态检索思路对GUI智能体的界面定位和动作规划具有借鉴意义。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "How can vision language models ground natural language instructions to GUI elements and plan reliable actions?",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2612.04217v1",
+      "source": "arxiv",
+      "title": "Shell or Screen? Benchmarking Personal Assistant Agents on a Computer in Use",
+      "abstract": "We consider a personal assistant agent that works on the same computer as its user. A request states only part of what the user means. The rest is left to common ground, the knowledge the user assumes the assistant shares. Following the request to the letter can still produce the wrong result. The assistant therefore has to notice the situation on the computer and use it to infer what the user means. We introduce ShellOrScreen, a benchmark in which the situation is in the state of the computer, and no request mentions it. Its 207 tasks test whether an assistant can use the situation to decide what to do, when to do it, and whether to use the shell or the screen. We evaluate 15 models, including flagship models from several developers. The best, Claude Opus 5.5, succeeds on 59.9% of tasks, and 13 of the 15 models succeed on fewer than half. In follow-up experiments on seven of the models, two published rules for choosing between the shell and the screen leave average success close to the unguided baseline. By contrast, giving the models a reminder and the facts of the situation raises average success from 37.5% to 67.9% and narrows the gap between models. Also stating what the user means raises the average to 82.2%, and all seven succeed on at least three-quarters of the tasks. Yet when a user hands over work and leaves the rest unsaid, current models differ widely and often fail.",
+      "authors": [
+        "Kangjia Zhao",
+        "Chenglong Li",
+        "Xingwei Qu",
+        "Wei Chow",
+        "Haozhan Shen",
+        "Yuhao Xia",
+        "Jiajun Li",
+        "Lingdong Kong",
+        "Songhua Liu",
+        "Tiancheng Zhao",
+        "Chen Zhi",
+        "Jianwei Yin"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI",
+        "cs.HC",
+        "cs.SE"
+      ],
+      "published": "2026-12-02 17:39:03+00:00",
+      "link": "https://arxiv.org/pdf/2612.04217v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "benchmark of computer-use assistant agents choosing shell or screen actions",
+      "llm_evidence_cn": "评测计算机使用助手智能体在命令行与屏幕间抉择的基准",
+      "llm_evidence": "评测计算机使用助手智能体在命令行与屏幕间抉择的基准",
+      "canonical_evidence": "评测计算机使用助手智能体在命令行与屏幕间抉择的基准",
+      "llm_tldr_en": "Personal assistant agents sharing a computer must infer user intent from the machine state, not just the literal request. ShellOrScreen provides 207 tasks testing whether agents use the on-screen situation to decide what, when, and whether to act via shell or screen, revealing how 15 models handle realistic computer-use decisions.",
+      "llm_tldr_cn": "与用户共用同一台计算机的个人助手智能体，其请求往往只表达部分意图，需要结合计算机当前状态推断真实需求。本文提出ShellOrScreen基准，包含207个任务，测试智能体能否利用屏幕与系统情境决定做什么、何时做以及选用命令行还是屏幕操作。作者评测了15个模型，包括多家旗舰模型，揭示当前模型在这类真实计算机使用决策上的能力与不足。该基准为计算机使用智能体的评测提供了贴近真实场景的协议与任务集。",
+      "llm_tldr": "与用户共用同一台计算机的个人助手智能体，其请求往往只表达部分意图，需要结合计算机当前状态推断真实需求。本文提出ShellOrScreen基准，包含207个任务，测试智能体能否利用屏幕与系统情境决定做什么、何时做以及选用命令行还是屏幕操作。作者评测了15个模型，包括多家旗舰模型，揭示当前模型在这类真实计算机使用决策上的能力与不足。该基准为计算机使用智能体的评测提供了贴近真实场景的协议与任务集。",
+      "llm_tags": [
+        "query:gui-agents"
+      ],
+      "matched_query_tag": "query:gui-agents",
+      "matched_query_text": "benchmarks and evaluation protocols for GUI agents on realistic computer tasks",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2612.05190v1",
+      "source": "arxiv",
+      "title": "Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence",
+      "abstract": "Graphical user interface (GUI) agents act directly on users' devices, making backdoor attacks that induce adversary-specified actions through visual triggers particularly harmful. Conventional defenses rely on costly post-training that can degrade agent performance, while existing test-time detectors struggle on GUI screens: clean and triggered steps can exhibit similarly stable outputs under perturbations and similarly concentrated attention. We find that these steps instead differ in their dependence on visual information: a backdoored GUI agent acts on a mere glimpse of the screen, with evidence for a triggered action persisting under strong suppression of screenshot attention, whereas evidence for a legitimate action fades. To quantify this finding, we introduce visual evidence persistence (VEP), defined as the expected log-likelihood gain of an action under suppressed visual attention relative to a screenshot-free baseline. Building on VEP, we propose Afterglow, a test-time detector that requires neither retraining nor access to poisoned data. It computes VEP for the predicted action type and click across several suppression factors, then uses a small set of unlabeled clean steps to bound the reference likelihood, standardize scores, and calibrate a detection threshold. Steps with abnormally high VEP are flagged for user review before execution. By measuring visual evidence that persists under suppression, Afterglow distinguishes backdoor activation from the concentrated attention needed for legitimate GUI actions. Extensive experiments across multiple GUI benchmarks, backdoor attacks, and model architectures and sizes demonstrate that Afterglow detects triggered steps more reliably than existing detectors.",
+      "authors": [
+        "Zhifang Zhang",
+        "Weitong Chen",
+        "Olaf Maennel",
+        "Wei Emma Zhang",
+        "Hao Chen",
+        "Lei Feng",
+        "Miao Xu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-12-03 08:01:15+00:00",
+      "link": "https://arxiv.org/pdf/2612.05190v1",
+      "tags": [
+        "keyword:gui-agents",
+        "query:gui-agents"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "test-time backdoor detection for GUI agents exploiting visual evidence persistence",
+      "llm_evidence_cn": "利用视觉证据持续性对GUI智能体进行测试时后门检测",
+      "llm_evidence": "利用视觉证据持续性对GUI智能体进行测试时后门检测",
+      "canonical_evidence": "利用视觉证据持续性对GUI智能体进行测试时后门检测",
+      "llm_tldr_en": "GUI agents are vulnerable to backdoor attacks via visual triggers, but test-time detectors struggle on screens. The paper finds triggered steps rely less on sustained visual evidence than clean steps, and proposes a visual-evidence-persistence detector for efficient, training-free defense.",
+      "llm_tldr_cn": "GUI智能体直接操作用户设备，使其易受通过视觉触发器诱导指定动作的后门攻击，而现有测试时检测器难以区分干净步与触发步。本文发现二者对视觉信息的依赖不同：被后门的智能体仅凭屏幕一瞥即行动，其触发动作证据在强烈抑制截图注意力下仍持续存在。基于此提出视觉证据持续性检测方法，量化这种差异以识别后门，为GUI智能体提供无需重训练的高效防御。",
+      "llm_tldr": "GUI智能体直接操作用户设备，使其易受通过视觉触发器诱导指定动作的后门攻击，而现有测试时检测器难以区分干净步与触发步。本文发现二者对视觉信息的依赖不同：被后门的智能体仅凭屏幕一瞥即行动，其触发动作证据在强烈抑制截图注意力下仍持续存在。基于此提出视觉证据持续性检测方法，量化这种差异以识别后门，为GUI智能体提供无需重训练的高效防御。",
+      "llm_tags": [
+        "query:gui-agents:composite"
+      ],
+      "matched_query_tag": "query:gui-agents:composite",
+      "matched_query_text": "Papers central to 检索基于大语言模型与视觉语言模型的 GUI 智能体和计算机使用智能体研究，聚焦视觉定位、界面理解、动作规划、桌面/网页/移动端自主交互、强化学习与基准评测。, especially work that connects or combines: large language model and vision-language agents that interact with graphical user interfaces; agents that control computers through screen observations and low-level mouse and keyboard actions; understanding graphical user interface layouts, widgets, and screen semantics; multi-step action planning for autonomous graphical interface task execution; reinforcement learning methods for training GUI agents on interactive computer tasks; benchmarks and evaluation protocols for GUI agents on realistic computer tasks; How can vision language models ground natural language instructions to GUI elements and plan reliable actions?; Methods for general purpose GUI agents that autonomously complete desktop, web, and mobile tasks.; Reinforcement learning and benchmark evaluation for computer use agents in multi step cross application workflows..",
+      "matched_requirement_id": "req-composite-gui-agents",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

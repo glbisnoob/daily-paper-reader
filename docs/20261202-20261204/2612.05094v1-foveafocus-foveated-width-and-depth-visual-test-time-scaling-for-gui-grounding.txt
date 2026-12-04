@@ -1,0 +1,1714 @@
+FoveaFocus: Foveated Width-and-Depth Visual Test-Time Scaling for GUI
+Grounding
+Zihang Li*
+Kean Shi*
+Baobao Chang†
+Peking University
+Abstract
+GUI grounding translates natural-language in-
+structions into precise screen coordinates for
+visual GUI agents. On high-resolution profes-
+sional interfaces, however, single-pass predic-
+tions suffer from region-level ambiguity and
+fine-grained click imprecision, whereas naive
+local crop-and-zoom often cuts off distant la-
+bels or headers needed to disambiguate can-
+didates. We propose FoveaFocus, a training-
+free visual test-time scaling framework that
+unifies parallel width exploration and adap-
+tive depth refinement via coordinate-driven
+foveated resampling. Using only predicted co-
+ordinates from a frozen model, FoveaFocus ex-
+plores search width by clustering sampled full-
+screen clicks into candidate regions, bridges
+global and local views via a per-cluster density
+warp that magnifies nearby rows and columns
+while preserving full-screen context, and reg-
+ulates refinement depth via local verification
+and a consistency gate. Across four frozen
+open-weight (7B–32B) and proprietary API
+backbones, FoveaFocus consistently improves
+grounding without fine-tuning, boosting accu-
+racy by up to 18.47 points on ScreenSpot-Pro
+(reaching 76.79% on Qwen3-VL-32B-Instruct
+and 72.55% on non-reasoning GPT-6 Luna)
+and up to 7.06 points on OSWorld-G (reach-
+ing 84.51% and 87.65%). Code is available at
+https://github.com/idd-d/FoveaFocus.
+1
+Introduction
+Autonomous GUI agents rely on vision-language
+models to operate digital interfaces from screen-
+shots, making GUI grounding from instructions to
+precise screen coordinates a critical link between
+planning and action (Cheng et al., 2024; Gou et al.,
+2025). Despite recent progress in general and GUI-
+specialized models, single-pass grounding remains
+brittle on high-resolution professional desktops,
+*Equal contribution.
+†Corresponding author (chbb@pku.edu.cn).
+where dense multi-panel workspaces compress tiny
+icons and visually repetitive controls into only a
+few pixels (Li et al., 2025).
+Inspecting full-screen predictions reveals two
+distinct failure modes (Zhang et al., 2026a; Liu
+et al., 2026a): missing the target region, or lo-
+cating the right control yet clicking just outside
+its box. Across 24 independent draws per task
+from Qwen3-VL-8B-Instruct at temperature T = 1
+on ScreenSpot-Pro, Pass@k (at least one hit in
+k draws) rises from 57.07% (k = 1) to 62.96%
+(k = 8) and 64.64% (k = 24) (Figure 1a), while
+28.4% of valid first-click misses lie within 20 nor-
+malized units of the target (Figure 1b). In language
+modeling, test-time scaling operates along two axes
+(Snell et al., 2025): parallel sampling (width), such
+as self-consistency (Wang et al., 2023) and best-
+of-N, and sequential revision (depth). Mapped to
+GUI grounding, these axes directly address the two
+failures above, using width to explore candidate re-
+gions and depth to correct fine offsets. Yet existing
+methods rarely realize both: some decode greedily
+on cropped views (Luo et al., 2025; Zhang et al.,
+2026b) whose local crops omit distant cues, while
+others zoom along a single unrecoverable path or
+require internal attention or token probabilities.
+These findings motivate macro full-screen ex-
+ploration followed by micro local refinement, yet
+jumping directly to local crops hits a context–
+precision trade-off. In Figure 2, finding the bot-
+tom handle of the video-track zoom bar requires
+matching identical right-edge handles to left-edge
+headers such as V1 and A1, which a local crop
+cuts off. Unlike attention-guided image warping
+(Dalal et al., 2026), GUI grounding yields explicitly
+spatial outputs, so the model’s own predicted coor-
+dinates can guide non-uniform resampling without
+accessing internal attention, magnifying candidates
+while retaining global context.
+We introduce FoveaFocus,
+a training-free
+foveated test-time scaling framework driven solely
+1
+arXiv:2612.05094v1  [cs.CV]  3 Dec 2026
+
+
+(a) Candidate coverage
+(b) First-click miss distance
+4
+8
+12
+16
+20
+24
+60
+62
+64
+66
+61.37
+62.96
+64.64
+Number of full-screen draws, k
+Tasks with a hit (%)
+71.6%
+28.4%
+Within 20 units
+193 misses
+Beyond 20 units
+486 misses
+Figure 1: Diagnostic analysis of full-screen predictions on ScreenSpot-Pro. Evaluated with Qwen3-VL-8B-
+Instruct across 24 draws per task: (a) Pass@k coverage rises steadily with additional draws, motivating parallel
+width exploration; (b) 28.4% of valid first-click misses fall within 20 normalized units ([0, 1000]2) of the target box,
+motivating local depth refinement.
+by predicted coordinates, without accessing inter-
+nal attention or token probabilities. FoveaFocus
+performs macro width search by sampling and
+clustering full-screen clicks, applies a per-cluster
+foveated warp to expand nearby rows and columns
+while preserving distant cues, and conducts mi-
+cro adaptive refinement via local verification and a
+coordinate-only consistency gate that returns con-
+fident clicks early or triggers deeper zoom-in and
+selection.
+Our main contributions are threefold:
+• We unify parallel width exploration and adap-
+tive depth refinement for high-resolution GUI
+grounding in FoveaFocus, addressing cover-
+age and near-miss failures without context-
+losing crops, unrecoverable single-path zoom,
+or internal-state access.
+• We bridge full-screen width exploration
+and local zoom-in with a coordinate-driven
+foveated warp that preserves global disam-
+biguating context, paired with a coordinate-
+only consistency gate for selective refinement.
+• Across ScreenSpot-Pro and OSWorld-G on
+four open-weight (7B–32B) and proprietary
+API backbones, FoveaFocus boosts single-
+pass accuracy by up to 18.47 points (reaching
+76.79% and 87.65%), beats RegionFocus and
+MVP across applicable models, and outper-
+forms two-image views with fewer tokens and
+lower latency.
+2
+Related Work
+GUI
+grounding
+models.
+Specialized
+GUI
+grounding models adapt vision-language back-
+bones via interface pretraining, layout synthesis,
+and reinforcement learning (Cheng et al., 2024;
+Gou et al., 2025; Xie et al., 2025; ByteDance
+Seed, 2025; Zhou et al., 2025; Yang et al., 2026;
+Shi et al., 2026). While such training improves
+single-pass localization, frozen models still strug-
+gle on high-resolution desktops with tiny icons
+and dense toolbars (Li et al., 2025). FoveaFocus
+is orthogonal to training and applies directly to
+frozen general-purpose or GUI-specialized models.
+Instruction
+bottom handle of the video track zoom bar
+Crop-and-zoom (common approach)
+Original screenshot
+Local crop
+Key disambiguating context missing
+Density warp (ours)
+Headers
+Zoom bar
+Key disambiguating context retained
+Figure 2: Finding the video-track zoom handle in
+Premiere Pro. Local crop-and-zoom cuts off the left-
+edge track headers needed to identify which right-edge
+handle belongs to the video track, whereas our density
+warp magnifies the target handle while retaining this
+key disambiguating context.
+2
+
+
+Stage 1 Width search
+Stage 2 Foveated warp
+Stage 3 Adaptive refinement
+Instruction: “zoom account”
+Per cluster
+Initial click spread Dmax = 388.8 > 10
+8 full-screen draws (T = 1)
+Avatar (6/8)
+Dock (2/8)
+Densities ρx, ρy
+Warped full screen (T = 0)
+Avatar branch
+Map warped click
+to screen point wm
+30% crop check
+Consistent
+and stable?
+Yes
+Early stop at q⋆
+No
+40% crop
+16% crop
+ID 1 selected
+ID 2
+15% cursor sheet →click
+Figure 3: Overview of FoveaFocus. Illustrated on a ScreenSpot-Pro Zoom task: Stage 1 samples and clusters
+full-screen clicks to explore candidate regions; Stage 2 constructs a per-cluster foveated warp from 1D densities
+ρx, ρy to magnify each candidate while retaining global context; Stage 3 runs a 30% local verification crop and
+applies a coordinate-only consistency gate, either returning confident clicks early or triggering progressive zoom-in
+and cursor-sheet selection.
+Test-time scaling in GUI grounding.
+In lan-
+guage modeling, test-time scaling allocates com-
+pute along parallel sampling (e.g., self-consistency
+(Wang et al., 2023) and best-of-N) and sequential
+revision (Snell et al., 2025). Training-free GUI
+methods adapt these axes via multi-view aggrega-
+tion and iterative zooming: multi-view pipelines in-
+duce diversity via preset or attention-guided crops
+(Luo et al., 2025; Zhang et al., 2026b) whose in-
+dividual local views omit distant cues, single-path
+zoom-in narrows windows sequentially (Li et al.,
+2025; Wu et al., 2025; Zhang et al., 2026a) at
+the risk of unrecoverable initial errors, and tree-
+search methods explore multiple region branches
+(Liu et al., 2026b). To regulate depth or verify
+candidates, prior work relies on token probabili-
+ties, internal attention, or auxiliary models (Yao
+et al., 2026; Tang et al., 2026; Chen et al., 2026;
+Wang et al., 2026; Phoulady and Phoulady, 2026),
+or tracks cross-zoom displacement from a starting
+point selected by global–local agreement (Jiang
+et al., 2025). FoveaFocus instead links full-screen
+sampling and local zoom via single-image warps
+and gates depth on one frozen model without ac-
+cessing internal attention or token probabilities.
+Foveated spatial resampling.
+Non-uniform spa-
+tial resampling allocates resolution toward salient
+regions via learned saliency layers (Recasens et al.,
+2018), foveated magnification around detection pri-
+ors (Thavamani et al., 2021, 2023), or axis-wise
+attention maps in AttWarp (Dalal et al., 2026).
+Exploiting the explicitly spatial outputs of GUI
+grounding, FoveaFocus constructs separable den-
+sity maps directly from predicted coordinates with-
+out accessing internal attention.
+3
+Method
+Given a screenshot I
+∈RH×W×3, a natural-
+language instruction s, and a frozen vision-
+language model M, GUI grounding predicts a
+pixel coordinate ˆp = (ˆx, ˆy) inside the target el-
+ement.
+FoveaFocus operates purely in input–output
+space without modifying model weights or access-
+ing internal states such as attention maps or to-
+ken logits: it queries M on resampled or cropped
+views paired with s and parses returned coordi-
+nates or candidate identifiers. As illustrated in
+Figure 3, inference proceeds through three coordi-
+nated stages: macro width search over full-screen
+proposals (Stage 1), focus+context foveated warp-
+ing around each candidate cluster (Stage 2), and
+consistency-gated adaptive refinement (Stage 3).
+Full algorithmic steps, boundary handling, and fall-
+back rules appear in Algorithm 1 and Appendix A.
+3
+
+
+3.1
+Stage 1: Width search
+Single-pass full-screen predictions on dense in-
+terfaces often miss tiny icons or latch onto visu-
+ally similar distractors, whereas parallel stochastic
+sampling substantially broadens candidate cover-
+age (Figure 1a). To surface diverse yet compact
+candidate regions, we query M independently N
+times on I at sampling temperature T > 0. To
+compare predictions invariantly across screen res-
+olutions, each pixel coordinate p = (x, y) is pro-
+jected onto a normalized [0, 1000]2 plane as ¯p =
+(1000x/W, 1000y/H). Grouping the valid sam-
+pled point set P via complete-linkage hierarchical
+clustering (Müllner, 2011) in ¯p space at Euclidean
+distance threshold τc yields M candidate clusters
+ranked by descending size, each represented by its
+mean pixel coordinate cm = (cm,x, cm,y).
+3.2
+Stage 2: Foveated warp
+Cropping tightly around cm enlarges nearby con-
+trols at the cost of severing distant labels, head-
+ers, and row or column alignments.
+Instead,
+we bridge global exploration and local inspec-
+tion by constructing a per-cluster focus+context
+view via separable non-uniform spatial resampling.
+Given cluster m’s normalized focus (ξx, ξy) =
+(cm,x/W, cm,y/H) ∈[0, 1)2 (omitting the sub-
+script m on ξa, ρa, Fa for brevity), we define a 1D
+Gaussian-boosted sampling density and its normal-
+ized cumulative map along each axis a ∈{x, y}:
+ρa(t) = 1 + α exp
+
+−(t −ξa)2
+2σ2
+
+,
+(1)
+Fa(t) =
+R t
+0 ρa(z) dz
+R 1
+0 ρa(z) dz
+,
+(2)
+where α > 0 controls peak magnification strength
+and σ > 0 sets the focal bandwidth. An origi-
+nal normalized coordinate t ∈[0, 1] maps to Fa(t)
+in the warped view. Because ρa(t) > 0 every-
+where, Fa is strictly increasing with Fa(0) = 0
+and Fa(1) = 1, preserving the full-screen field of
+view and global spatial ordering. Crucially, the
+derivative F ′
+a(t) ∝ρa(t) governs local scale: inter-
+vals near ξa where F ′
+a(t) > 1 expand in the output,
+whereas peripheral intervals where F ′
+a(t) < 1 are
+smoothly compressed rather than discarded.
+To render cluster m’s warped view eIm at normal-
+ized coordinates (u, v) ∈[0, 1]2, we apply bilinear
+inverse mapping Ibilin on I:
+eIm(u, v) = Ibilin
+ F −1
+x (u), F −1
+y (v)
+
+.
+(3)
+Constructing an independent single-focus warp
+per cluster strongly magnifies the horizontal and
+vertical bands passing through cm without multi-
+focus distortion between distant candidates, while
+keeping peripheral cues visible in place. Query-
+ing M greedily on eIm yields a normalized click
+(ˆum, ˆvm) ∈[0, 1]2, mapped back to original pixels
+via F −1
+a :
+wm =
+ WF −1
+x (ˆum), HF −1
+y (ˆvm)
+
+.
+(4)
+3.3
+Stage 3: Adaptive refinement
+While eIm resolves region-level ambiguity using
+global context, pixel-accurate placement on tiny
+controls benefits from undistorted local inspection.
+At the same time, running deep multi-step zoom-in
+on every task is wasteful when predictions already
+agree globally and remain stable locally. Stage 3
+therefore couples an undistorted local verification
+pass with a coordinate-only consistency gate.
+Local verification.
+Around each warped predic-
+tion wm, we extract an aspect-preserving crop span-
+ning fraction r0 ∈(0, 1) of the screen width and
+height, upsample it, and query M greedily to ob-
+tain a locally verified pixel coordinate qm.
+Consistency-gated early stopping.
+Unambigu-
+ous tasks exhibit both tight consensus among ini-
+tial full-screen samples and minimal shift between
+the warped view and undistorted local verification.
+Let m⋆denote the top-ranked valid cluster, with
+warped prediction w⋆= wm⋆, local prediction
+q⋆= qm⋆, and r0 crop dimensions (wc, hc) in orig-
+inal pixels. We compute global initial spread and
+normalized local displacement as
+Dmax = max
+pi,pj∈P ∥¯pi −¯pj∥2,
+(5)
+Dlocal =
+sq⋆x −w⋆x
+wc
+2
++
+q⋆y −w⋆y
+hc
+2
+.
+(6)
+Here Dmax measures whether all full-screen pro-
+posals agree on a single neighborhood, while Dlocal
+measures whether q⋆stays anchored to w⋆un-
+der undistorted zoom. When Dmax ≤τmax and
+Dlocal ≤τlocal, inference stops early and returns
+ˆp = q⋆.
+Progressive refinement and selection.
+When ei-
+ther gate condition is violated—indicating com-
+peting candidate regions or local drift—each can-
+didate branch undergoes two progressive greedy
+crop-and-zoom rounds on I at decreasing window
+4
+
+
+Development
+Creative
+CAD
+Scientific
+Office
+OS
+Overall
+Model/method
+Text
+Icon Text Icon Text Icon Text Icon Text Icon Text Icon Text Icon
+All
+Tasks
+154
+145
+198
+143
+197
+64
+144
+110
+177
+53
+107
+89
+977
+604 1,581
+Published GUI-specialized systems (ScreenSpot-Pro Team, 2026)
+BAMI-7B
+81.8
+26.9 68.2
+23.8 58.4
+29.7 77.8
+36.4 83.6
+60.4 71.0
+41.6 72.9
+33.3 57.75
+MAI-UI-8B
+85.1
+51.0 76.3
+29.4 73.1
+42.2 77.1
+36.4 89.3
+56.6 80.4
+49.4 79.9
+42.5 65.65
+duvo-eye-1 (35B-A3B)
+84.4
+67.6 79.3
+49.0 71.6
+45.3 82.6
+54.5 89.3
+81.1 84.1
+65.2 81.4
+59.3 72.93
+Indeed-UI-32B
+90.3
+66.2 81.3
+46.9 78.2
+51.6 91.0
+50.9 92.7
+66.0 78.5
+43.8 85.3
+54.0 73.31
+UI-TARS-1.5-7B
+60.4
+14.5 53.5
+13.3 38.1
+17.2 67.4
+19.1 72.3
+32.1 52.3
+19.1 56.8
+17.5 41.81
++ RegionFocus
+60.4
+14.5 59.1
+15.4 37.6
+17.2 72.9
+25.5 76.3
+43.4 49.5
+25.8 59.1
+21.2 44.59
++ MVP
+74.0
+28.3 66.7
+27.3 64.0
+21.9 78.5
+30.9 81.4
+45.3 68.2
+38.2 71.9
+30.8 56.17
++ FoveaFocus(Ours)
+74.7
+25.5 66.2
+25.9 69.0
+29.7 80.6
+32.7 84.2
+54.7 70.1
+36.0 73.9
+31.5 57.69
+Qwen3-VL-8B-Instruct
+82.5
+31.7 69.7
+19.6 61.9
+21.9 79.9
+26.4 84.2
+34.0 75.7
+34.8 74.9
+27.5 56.80
++ RegionFocus
+84.4
+37.9 78.8
+30.8 77.7
+32.8 86.1
+40.0 87.6
+47.2 78.5
+39.3 82.1
+37.1 64.90
++ MVP
+88.3
+37.2 79.3
+31.5 73.1
+35.9 84.0
+36.4 89.3
+60.4 80.4
+47.2 82.1
+39.1 65.65
++ FoveaFocus(Ours)
+89.6
+52.4 84.8
+41.3 82.2
+35.9 91.0
+46.4 91.0
+77.4 83.2
+49.4 86.9
+48.7 72.30
+Qwen3-VL-32B-Instruct 79.2
+26.2 78.8
+28.0 62.9
+29.7 86.8
+33.6 85.9
+47.2 62.6
+19.1 76.4
+29.1 58.32
++ RegionFocus
+79.9
+28.3 82.8
+34.3 72.6
+42.2 86.1
+40.9 90.4
+60.4 68.2
+25.8 80.6
+35.9 63.50
++ MVP
+90.3
+50.3 86.4
+47.6 83.2
+48.4 90.3
+44.5 91.5
+75.5 86.9
+59.6 87.9
+52.0 74.19
++ FoveaFocus(Ours)
+92.9
+54.5 87.9
+51.0 86.8
+51.6 91.0
+50.0 96.0
+75.5 86.9
+58.4 90.3
+55.0 76.79
+GPT-6 Luna (effort=none)
+79.9
+37.9 77.8
+43.4 54.8
+21.9 82.6
+37.3 88.7
+47.2 72.0
+39.3 75.5
+38.4 61.35
++ RegionFocus
+80.5
+46.2 81.8
+56.6 53.3
+37.5 84.7
+42.7 88.7
+62.3 73.8
+49.4 76.7
+49.0 66.10
++ MVP†
+—
+—
+—
+—
+—
+—
+—
+—
+—
+—
+—
+—
+—
+—
+—
++ FoveaFocus(Ours)
+91.6
+57.2 85.4
+60.1 70.1
+37.5 86.1
+46.4 89.8
+71.7 76.6
+58.4 83.2
+55.3 72.55
+Table 1: Click accuracy (%) on ScreenSpot-Pro (1,581 tasks). Frozen backbones use single-pass full-screen
+grounding; indented rows add training-free test-time scaling. Leaderboard specialists: BAMI (Zhang et al., 2026a,
+with GPT-5 correction), MAI-UI (Zhou et al., 2025), duvo-eye-1 (Duvo, 2026), and Indeed-UI (Intelligence Indeed,
+2026). Bold marks the best score per backbone. †Unavailable via black-box API (requires internal attention).
+ratios r1 > r2, each recentered on the branch’s lat-
+est prediction. Following Set-of-Mark prompting
+(Yang et al., 2023), we then tile the refined candi-
+dates into a contact sheet of rs-scale crops, marking
+each candidate point with a labeled cursor tip, and
+query M greedily to select the final coordinate ˆp.
+4
+Experimental Setup
+Benchmarks and metric.
+We evaluate on
+two high-resolution GUI grounding benchmarks:
+ScreenSpot-Pro (1,581 English tasks across six
+evaluation categories, 23 desktop applications, and
+three operating systems) (Li et al., 2025), and the
+510 clickable tasks (470 rectangles, 40 polygons;
+excluding 54 refusal tasks) from OSWorld-G’s re-
+fined annotations (Xie et al., 2025). Given only the
+screenshot and instruction, each method outputs
+one pixel coordinate, scored inside the target region
+(including rectangle boundaries and ray-crossing
+polygon containment); invalid outputs count as
+misses, and tasks are weighted equally.
+Backbones and baselines.
+We evaluate four
+frozen
+backbones
+spanning
+GUI-specialized,
+general-purpose open-weight, and proprietary API
+models: UI-TARS-1.5-7B (ByteDance Seed, 2025),
+Qwen3-VL-8B-Instruct, Qwen3-VL-32B-Instruct
+(Bai et al., 2025), and GPT-6 Luna (gpt-6-luna
+with reasoning effort none; OpenAI, 2026). On
+each backbone, we compare single-pass full-screen
+grounding against RegionFocus (Luo et al., 2025),
+MVP (Zhang et al., 2026b), and FoveaFocus fol-
+lowing each method’s evaluation protocol; because
+MVP extracts internal cross-attention maps to pro-
+pose views, it is inapplicable to black-box API
+endpoints such as GPT-6 Luna. Tables 1 and 2
+also include published 7B–35B GUI-specialized
+systems from official leaderboards and prediction
+releases (Appendix A).
+Implementation details.
+Unless varied in ab-
+lations, FoveaFocus uses N
+=
+8 stochastic
+draws (T
+= 1.0) with τc = 10 in Stage 1,
+greedy decoding (T = 0) thereafter, warp pa-
+rameters (α, σ) = (24, 0.16) in Stage 2, and
+r0 = 0.30, (τmax, τlocal) = (10, 0.05), (r1, r2) =
+(0.40, 0.16), and rs = 0.15 in Stage 3. Outputs on
+the [0, 1000)2 coordinate grid are divided by 1,000
+for normalization. Each cluster issues one warp
+query and each distinct valid r0 crop is queried
+once; post-gate refinement (r1, r2) and selection
+share a cap of 16 attempts and 64,000 visual to-
+kens per task (Appendices A–B).
+5
+
+
+Model/method
+Text
+matching
+Element
+recognition
+Layout
+understanding
+Fine-grained
+manipulation
+Overall
+Clickable targets
+240
+306
+239
+132
+510
+Published GUI-specialized systems
+MAI-UI-8B
+86.67
+82.35
+84.10
+64.39
+78.24
+duvo-eye-1 (35B-A3B)
+88.75
+86.60
+87.45
+75.76
+82.94
+UI-TARS-1.5-7B
+82.08
+71.57
+72.80
+60.61
+69.80
++ RegionFocus
+79.58
+73.86
+74.90
+59.09
+70.78
++ MVP
+81.25
+77.45
+79.08
+57.58
+72.75
++ FoveaFocus
+81.67
+81.37
+84.52
+59.09
+76.67
+Qwen3-VL-8B-Instruct
+86.67
+76.80
+77.82
+65.15
+74.31
++ RegionFocus
+86.25
+83.33
+86.61
+69.70
+80.00
++ MVP
+87.50
+77.78
+78.24
+66.67
+75.29
++ FoveaFocus
+86.67
+87.25
+86.19
+65.91
+81.37
+Qwen3-VL-32B-Instruct
+87.50
+84.31
+84.52
+70.45
+80.78
++ RegionFocus
+86.67
+88.89
+91.21
+62.88
+81.96
++ MVP
+88.33
+82.68
+82.85
+69.70
+79.80
++ FoveaFocus
+87.08
+91.18
+87.45
+68.18
+84.51
+GPT-6 Luna (effort=none)
+89.17
+90.52
+89.96
+74.24
+85.49
++ RegionFocus
+88.33
+93.14
+92.05
+71.21
+86.08
++ MVP†
+—
+—
+—
+—
+—
++ FoveaFocus
+87.08
+92.48
+92.05
+78.03
+87.65
+Table 2: Click accuracy (%) on the 510 clickable OSWorld-G tasks with refined instructions (tasks may span
+multiple capabilities). Published specialists are scored on the same subset from released predictions (Zhou et al.,
+2025; Duvo, 2026) (Appendix A). Bold marks the best score per backbone.
+†Unavailable via black-box API
+(requires internal attention).
+5
+Results and Analysis
+5.1
+Main Result
+ScreenSpot-Pro.
+Across all four backbones in
+Table 1, FoveaFocus improves single-pass ground-
+ing by 11.20–18.47 points, reaching 76.79% on
+Qwen3-VL-32B and 72.55% on GPT-6 Luna. No-
+tably, scaling Qwen 4× from 8B to 32B adds only
+1.52 points single-pass (56.80% to 58.32%) be-
+cause tiny icons remain bottlenecked below 30%;
+FoveaFocus breaks this bottleneck, nearly doubling
+Qwen-32B icon accuracy to 55.0% and lifting GPT-
+6 Luna icons from 38.4% to 55.3%, while lead-
+ing or tying in all 15 columns on both Qwen-8B
+and GPT-6 Luna. It also outperforms RegionFo-
+cus by 6.45–13.29 points across all backbones
+and white-box MVP by 1.52–6.65 points across
+open-weight models, while remaining applicable to
+black-box APIs. Without GUI fine-tuning, Qwen-
+8B and GPT-6 Luna with FoveaFocus surpass 7–8B
+GUI specialists, and Qwen-32B+FoveaFocus ex-
+ceeds 32–35B specialists including Indeed-UI-32B
+(73.31%).
+OSWorld-G.
+On the 510 clickable targets (Ta-
+ble 2), FoveaFocus achieves the highest overall
+accuracy on every backbone, gaining 2.16–7.06
+points over single-pass grounding to reach 84.51%
+on Qwen3-VL-32B and 87.65% on GPT-6 Luna.
+Open-weight gains are driven primarily by ele-
+ment recognition and layout understanding (up
+to +10.45 and +11.72 points). On stronger back-
+bones, prior scaling methods exhibit clear trade-
+offs: MVP slightly degrades Qwen-32B overall,
+and RegionFocus hurts fine-grained manipulation
+on both Qwen-32B and GPT-6 Luna (dropping
+3.03 points on the latter) as preset crops sever lay-
+out cues, whereas FoveaFocus lifts GPT-6 Luna to
+78.03% (+6.82 over RegionFocus). Frozen Qwen-
+8B+FoveaFocus (81.37%) beats MAI-UI-8B, while
+both Qwen-32B and GPT-6 Luna with FoveaFocus
+surpass the 35B specialist duvo-eye-1 (82.94%).
+5.2
+Component ablation
+Setting
+Stage 1
+Width search
+Stage 2
+Warp
+Stage 3
+Refinement Acc. (%)
+Single draw
+✓
+✓
+71.66
+No warp
+✓
+✓
+71.73
+No refinement
+✓
+✓
+69.32
+FoveaFocus
+✓
+✓
+✓
+72.30
+Table 3:
+Component ablation of FoveaFocus on
+ScreenSpot-Pro with Qwen3-VL-8B-Instruct. Without
+Stage 1 width search (Single draw), a single full-screen
+prediction seeds Stages 2–3.
+Table 3 ablates the three stages of FoveaFocus
+on ScreenSpot-Pro with Qwen3-VL-8B-Instruct,
+6
+
+
+Original screenshot Boxed cue: testing_utils.py  run_test
+Teal box: target ×
+Dashed cyan: local crop window
+Local crop
+←File & function path cut off outside crop; both close buttons remain visible →clicks utils.py (miss)
+Density warp (ours)
+Same focus; retains testing_utils.py  run_test in view →hits testing_utils.py (hit)
+Figure 4: Disambiguating visible tab-close buttons via preserved context in VS Code. For “Close the utils file
+with the run_test function,” both close buttons remain inside the local crop, yet the crop boundary (dashed cyan)
+cuts off the breadcrumb (testing_utils.py  run_test), leading Qwen to click utils.py (cross); at the same
+focus, our warp retains it and hits testing_utils.py (circle).
+Width
+Open the emulator settings
+Five draws in the IDE, three on the phone.
+Depth
+Record the emulator screen
+Warp →30% crop on the same branch.
+Figure 5: Complementary roles of width search and depth refinement in Android Studio. Left: Five full-screen
+draws land on IDE distractors (crosses), whereas parallel sampling reaches the phone settings gear (circle). Right:
+Undistorted 30% local refinement shifts a near-miss warped click (cross) onto the recording button (circle).
+reaching 72.30% with all components active (up
+from 56.80% single-pass in Table 1).
+Remov-
+ing Stage 3 (No refinement) causes the sharpest
+drop to 69.32% (−2.98 points), confirming that
+undistorted local zoom-in remains essential for tiny
+controls. Replacing Stage 1 multi-sample explo-
+ration with one proposal (Single draw) or bypass-
+ing Stage 2 (No warp) drops accuracy to 71.66%
+and 71.73%, showing complementary gains across
+dispersed and context-dependent UI elements.
+5.3
+Single-view warp vs. two-image input
+A natural alternative to Stage 2 warping is feed-
+ing two separate images: the full screenshot for
+global context alongside a magnification-matched
+crop for local detail. Table 4 compares this base-
+line against FoveaFocus in a paired ScreenSpot-Pro
+evaluation on Qwen3-VL-8B-Instruct (T = 1.0)
+sharing identical initial draws, cluster centers, and
+Stage 3 refinement.
+Despite receiving undistorted global and local
+views, the two-image baseline trails our single-view
+warp in accuracy (71.92% vs. 72.30%). Splitting
+context and detail across disjoint coordinate frames
+and scales forces the model to implicitly register
+tiny full-screen regions against zoomed crops when
+disambiguating repetitive controls; by contrast,
+our separable warp preserves monotonicity and
+row/column alignment within one continuous im-
+age, keeping distant headers anchored to magnified
+candidates in place. Dual views also redundantly
+encode the interface, requiring 78,799.51 versus
+71,653.63 input tokens per task (9.07% fewer with
+the warp) and 41.57 s versus 37.73 s in request
+time; within Stage 2 alone (2,839 shared clusters),
+queries average 9,718.98 versus 5,759.18 tokens,
+accounting for 99.51% of the gap.
+7
+
+
+Metric
+Density warp
+Full screen + crop
+Click accuracy (%)
+72.30
+71.92
+Input tokens
+71,653.63
+78,799.51
+Output tokens
+515.45
+515.26
+Total request time (s)
+37.73
+41.57
+Table 4: Paired comparison between single-view density
+warping and two-image input (full screen + matched
+crop) on ScreenSpot-Pro with Qwen3-VL-8B-Instruct.
+Costs are per-task means across the full pipeline.
+5.4
+Qualitative analysis
+Disambiguating visible controls via preserved
+periphery.
+Local cropping can fail even when
+all candidate controls remain inside the crop,
+if the cue distinguishing them lies outside.
+In Figure 4 (“Close the utils file with the
+run_test function”), both testing_utils.py
+and utils.py expose identical close buttons
+within the crop, yet cropping cuts off the left bread-
+crumb (testing_utils.py  run_test) indicat-
+ing which file defines run_test, causing a misclick
+on utils.py. At the same focus, our warp mag-
+nifies the tab bar while retaining the breadcrumb,
+guiding the click to testing_utils.py.
+Synergy of width search and local depth.
+Fig-
+ure 5 illustrates how Stages 1 and 3 address the
+two failure modes from Section 1 (details in Ap-
+pendix C). On the emulator-settings task (left), five
+initial draws land on prominent IDE icons, whereas
+parallel sampling reaches the emulated phone’s tiny
+settings gear. On the screen-recording task (right),
+the warped view locates the right toolbar control
+but clicks just outside its box, and Stage 3’s undis-
+torted 30% crop shifts the click 37 pixels inside.
+5.5
+Hyperparameter sensitivity
+Search width.
+On ScreenSpot-Pro with Qwen3-
+VL-8B-Instruct, N = 1, 2, 4, 8, 12 yields accura-
+cies of 71.66%, 71.54%, 72.04%, 72.30%, and
+72.42%, respectively. Gains are modest and not
+strictly monotonic: increasing N from 8 to 12 adds
+only 0.12 percentage points. We retain N = 8 by
+default, nearly matching N = 12 with four fewer
+initial draws.
+Warp and crop parameters.
+Figure 6 varies one
+parameter at a time around the defaults. Accu-
+racy remains stable across warp strengths α and
+bandwidths σ. Moderate verification crop ratios
+r0 perform best: overly narrow crops can exclude
+the target under localization errors, whereas overly
+wide crops dilute local magnification.
+Click accuracy (%)
+8
+16
+24
+32
+68
+70
+72
+(a) Warp strength
+0.08 0.12 0.16 0.20
+68
+70
+72
+(b) Warp bandwidth
+10
+20
+30
+40
+50
+60
+70
+68
+70
+72
+(c) First crop ratio (%)
+Figure 6: Hyperparameter sensitivity on ScreenSpot-
+Pro. Each sweep varies one parameter on Qwen3-VL-
+8B-Instruct from the default configuration (α = 24,
+σ = 0.16, r0 = 30%). Accuracy stays stable across
+α and σ, while r0 favors moderate crop windows that
+balance target coverage and local magnification.
+6
+Conclusion
+We presented FoveaFocus, a training-free visual
+test-time scaling framework that unifies parallel
+width exploration, single-focus foveated resam-
+pling, and consistency-gated depth refinement from
+predicted coordinates alone. Across ScreenSpot-
+Pro and OSWorld-G on open-weight (7B–32B) and
+proprietary API backbones, FoveaFocus substan-
+tially improves single-pass grounding and outper-
+forms prior training-free scaling methods. Abla-
+tions and qualitative analyses confirm the roles of
+width search, context-preserving warping, and lo-
+cal refinement, offering a simple, model-agnostic
+recipe for GUI grounding.
+Limitations
+Like other multi-sample test-time scaling frame-
+works, FoveaFocus incurs additional model calls
+and latency compared with single-pass prediction,
+although consistency-gated early stopping reduces
+redundant zoom queries on unambiguous tasks. In
+terms of evaluation scope, our experiments cover
+7B–32B open-weight models and a cost-efficient
+non-reasoning API model (GPT-6 Luna) on single-
+step clickable localization; extending FoveaFocus
+to flagship reasoning-enabled frontier models, re-
+fusal detection, and multi-step interactive agent
+trajectories is a natural direction for future work.
+Methodologically, FoveaFocus relies on initial
+full-screen sampling to surface candidate regions,
+so downstream refinement remains bounded when
+8
+
+
+all initial draws converge away from the target.
+Under a fixed pixel budget, magnifying the focal
+region also trades off peripheral resolution and can
+reduce legibility for very fine distant text; adapting
+warp parameters dynamically to interface layout
+or incorporating global context into final candi-
+date selection are promising avenues for further
+improvement.
+Ethical Considerations
+We evaluate predicted click coordinates on publicly
+released benchmark screenshots without execut-
+ing live actions or collecting new user data. Be-
+cause evaluation measures single-step localization
+within annotated target regions, downstream risks
+of misclicks in real applications—such as closing
+the wrong document in a live editor—fall outside
+this study.
+References
+Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen,
+Xionghui Chen, Zesen Cheng, Lianghao Deng, Wei
+Ding, Chang Gao, Chunjiang Ge, Wenbin Ge, Zhi-
+fang Guo, Qidong Huang, Jie Huang, Fei Huang,
+Binyuan Hui, Shutong Jiang, Zhaohai Li, Mingsheng
+Li, and 45 others. 2025. Qwen3-VL technical report.
+arXiv preprint arXiv:2511.21631.
+ByteDance Seed. 2025. UI-TARS-1.5-7B. Model card.
+Minghua Chen, Xingming Liao, Weiqiang Zhong, and
+Zhuowei Wang. 2026. MHVF: Training-free GUI
+grounding via verification-guided multi-hypothesis
+search. arXiv preprint arXiv:2610.17792.
+Kanzhi Cheng, Qiushi Sun, Yougang Chu, Fangzhi Xu,
+Yantao Li, Jianbing Zhang, and Zhiyong Wu. 2024.
+SeeClick: Harnessing GUI grounding for advanced
+visual GUI agents. In Proceedings of the 62nd An-
+nual Meeting of the Association for Computational
+Linguistics (Volume 1: Long Papers), pages 9313–
+9332, Bangkok, Thailand. Association for Computa-
+tional Linguistics.
+Dwip Dalal, Gautam Vashishtha, Utkarsh Mishra,
+Jeonghwan Kim, Madhav Kanda, Hyeonjeong Ha,
+Svetlana Lazebnik, Heng Ji, and Unnat Jain. 2026.
+Constructive distortion: Improving MLLMs with
+attention-guided image warping. In International
+Conference on Learning Representations.
+Duvo. 2026. duvo-eye-1 evaluation results. Hugging
+Face dataset.
+Boyu Gou, Ruohan Wang, Boyuan Zheng, Yanan Xie,
+Cheng Chang, Yiheng Shu, Huan Sun, and Yu Su.
+2025. Navigating the digital world as humans do:
+Universal visual grounding for GUI agents. In Inter-
+national Conference on Learning Representations.
+Intelligence Indeed. 2026.
+Indeed-UI.
+GitHub and
+ModelScope model release.
+Zhiyuan Jiang, Shenghao Xie, Wenyi Li, Wenqiang Zu,
+Peihang Li, Jiahao Qiu, Siqi Pei, Lei Ma, Tiejun
+Huang, Mengdi Wang, and Shilong Liu. 2025. Zoom
+in, click out: Unlocking and evaluating the poten-
+tial of zooming for GUI grounding. arXiv preprint
+arXiv:2512.05941.
+Kaixin Li, Ziyang Meng, Hongzhan Lin, Ziyang Luo,
+Yuchen Tian, Jing Ma, Zhiyong Huang, and Tat-Seng
+Chua. 2025. ScreenSpot-Pro: GUI grounding for
+professional high-resolution computer use. In Pro-
+ceedings of the 33rd ACM International Conference
+on Multimedia, pages 8778–8786.
+Chen Liu, Zhen Fang, Xin Yu, Dadong Wang, and Ling
+Chen. 2026a. ScaleDiag: Diagnosing the limits of
+test-time scaling in GUI grounding. arXiv preprint
+arXiv:2611.25297.
+Yichao Liu, Huawen Shen, Liu Yu, Shiyu Liu, Zeyu
+Chen, and Yu Zhou. 2026b. DRS-GUI: Dynamic re-
+gion search for training-free GUI grounding. In Pro-
+ceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 34606–34616.
+Tiange Luo, Lajanugen Logeswaran, Justin Johnson,
+and Honglak Lee. 2025. Visual test-time scaling
+for GUI agent grounding.
+In Proceedings of the
+IEEE/CVF International Conference on Computer
+Vision, pages 19989–19998.
+Daniel Müllner. 2011.
+Modern hierarchical, ag-
+glomerative clustering algorithms. arXiv preprint
+arXiv:1109.2378.
+OpenAI. 2026. GPT-6 Luna. OpenAI API model re-
+lease.
+Adrian Phoulady and Hady Ahmady Phoulady. 2026.
+GroundCascade: Selective second opinions for GUI
+grounding. arXiv preprint arXiv:2611.13177.
+Adrià Recasens, Petr Kellnhofer, Simon Stent, Wojciech
+Matusik, and Antonio Torralba. 2018. Learning to
+zoom: A saliency-based sampling layer for neural
+networks. In European Conference on Computer
+Vision, pages 51–66.
+ScreenSpot-Pro Team. 2026. ScreenSpot-Pro grounding
+leaderboard. Accessed 25 November 2026.
+Dengyao Shi, Tianyu Fu, Fei Hu, Anyang Su, Hanning
+Wang, Shuo Wang, Minghui Wu, Chenxu Zhao, and
+Zhen Lei. 2026. BiGrounder: Bidirectional train-
+ing unlocks the potential of GUI grounding. arXiv
+preprint arXiv:2611.07765.
+Charlie Snell, Jaehoon Lee, Kelvin Xu, and Aviral Ku-
+mar. 2025. Scaling LLM test-time compute optimally
+can be more effective than scaling parameters for rea-
+soning. In International Conference on Learning
+Representations.
+9
+
+
+Fei Tang, Bofan Chen, Zhengxi Lu, Tongbo Chen,
+Songqin Nong, Tao Jiang, Wenhao Xu, Weiming
+Lu, Jun Xiao, Yueting Zhuang, and Yongliang
+Shen. 2026. UI-Zoomer: Uncertainty-driven adap-
+tive zoom-in for GUI grounding.
+arXiv preprint
+arXiv:2604.14113.
+Chittesh Thavamani, Mengtian Li, Nicolas Cebron, and
+Deva Ramanan. 2021. FOVEA: Foveated image mag-
+nification for autonomous navigation. In Proceed-
+ings of the IEEE/CVF International Conference on
+Computer Vision, pages 15539–15548.
+Chittesh Thavamani, Mengtian Li, Francesco Ferroni,
+and Deva Ramanan. 2023. Learning to zoom and un-
+zoom. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages
+5086–5095.
+Bingchao Wang, Yongcheng Jing, Chengyu Wang, Jun
+Huang, Jie Yang, Wei Liu, and Dacheng Tao. 2026.
+AdaGround: Token-normalized adaptive zooming
+with verifier-in-the-loop refinement for GUI ground-
+ing. arXiv preprint arXiv:2610.36874.
+Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc Le,
+Ed Chi, Sharan Narang, Aakanksha Chowdhery, and
+Denny Zhou. 2023. Self-consistency improves chain
+of thought reasoning in language models. In Interna-
+tional Conference on Learning Representations.
+Hang Wu, Hongkai Chen, Yujun Cai, Chang Liu, Qing-
+wen Ye, Ming-Hsuan Yang, and Yiwei Wang. 2025.
+DiMo-GUI: Advancing test-time scaling in GUI
+grounding via modality-aware visual reasoning. In
+Proceedings of the 2025 Conference on Empirical
+Methods in Natural Language Processing, pages
+26246–26256, Suzhou, China. Association for Com-
+putational Linguistics.
+Tianbao Xie, Jiaqi Deng, Xiaochuan Li, Junlin Yang,
+Haoyuan Wu, Jixuan Chen, Wenjing Hu, Xinyuan
+Wang, Yuhui Xu, Zekun Wang, Yiheng Xu, Junli
+Wang, Doyen Sahoo, Tao Yu, and Caiming Xiong.
+2025. Scaling computer-use grounding via user in-
+terface decomposition and synthesis. In Advances in
+Neural Information Processing Systems, volume 38.
+Jianwei Yang, Hao Zhang, Feng Li, Xueyan Zou, Chun-
+yuan Li, and Jianfeng Gao. 2023.
+Set-of-mark
+prompting unleashes extraordinary visual grounding
+in GPT-4V. arXiv preprint arXiv:2310.11441.
+Yan Yang, Dongxu Li, Yutong Dai, Yuhao Yang, Ziyang
+Luo, Zirui Zhao, Zhiyuan Hu, Junzhe Huang, Amrita
+Saha, Zeyuan Chen, Ran Xu, Liyuan Pan, Caiming
+Xiong, and Junnan Li. 2026. GTA1: GUI test-time
+scaling agent. In International Conference on Learn-
+ing Representations.
+Ruilin Yao, Shegnwu Xiong, Tianyu Zou, Shili Xiong,
+and Yi Rong. 2026. AutoFocus: Uncertainty-aware
+active visual search for GUI grounding.
+arXiv
+preprint arXiv:2605.02630.
+Borui Zhang, Bo Zhang, Bo Wang, Wenzhao Zheng,
+Yuhao Cheng, Liang Tang, Yiqiang Yan, Jie Zhou,
+and Jiwen Lu. 2026a. BAMI: Training-free bias mit-
+igation in GUI grounding. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition, pages 34596–34605.
+Yunzhu Zhang, Zeyu Pan, Zhengwen Zeng, Shuheng
+Shen, Changhua Meng, and Linchao Zhu. 2026b.
+MVP: Multiple view prediction improves GUI
+grounding. In Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition,
+pages 27482–27492.
+Hanzhang Zhou, Xu Zhang, Panrong Tong, Jianan
+Zhang, Liangyu Chen, Quyu Kong, Chenglin Cai,
+Chen Liu, Yue Wang, Jingren Zhou, and Steven
+Hoi. 2025. MAI-UI technical report: Real-world
+centric foundation GUI agents.
+arXiv preprint
+arXiv:2512.22047.
+10
+
+
+A
+Inference Procedure and
+Implementation
+Algorithm 1 gives the inference steps for one task.
+Appendix B gives the prompts and output formats.
+Algorithm 1 FoveaFocus Inference Procedure
+Input: Screenshot I ∈RH×W ×3, instruction s, frozen
+model M; hyperparameters
+N, T, τc, α, σ, r0, τmax, τlocal, r1, r2, rs.
+Output: Predicted click coordinate ˆp = (ˆx, ˆy) in pixels of I.
+Stage 1: Width search
+1: Sample P = {pi}N
+i=1 independently from M(I, s) at
+temperature T.
+2: Normalize ¯pi = (1000xi/W, 1000yi/H) and cluster P
+via complete linkage at threshold τc into size-ranked
+clusters {1, . . . , M} with pixel means {cm}M
+m=1.
+Stage 2: Foveated warp
+3: for m = 1, . . . , M do
+4:
+Construct 1D maps Fx, Fy around
+(cm,x/W, cm,y/H) with (α, σ) and render eIm via
+Eqs. (1)–(3).
+5:
+Query M(eIm, s) greedily (T = 0) for
+(ˆum, ˆvm) ∈[0, 1]2 and map back
+wm =
+ WF −1
+x (ˆum), HF −1
+y
+(ˆvm)
+
+via Eq. (4).
+Stage 3: Adaptive refinement
+6: for m = 1, . . . , M do
+7:
+qm ←ZOOM(I, wm, r0, s)
+8: Let m⋆be the top-ranked valid cluster
+(w⋆= wm⋆, q⋆= qm⋆); compute Dmax and Dlocal via
+Eqs. (5)–(6).
+9: if Dmax ≤τmax and Dlocal ≤τlocal then
+10:
+return ˆp ←q⋆
+11: for r ∈(r1, r2) do
+12:
+for each valid cluster m do
+13:
+qm ←ZOOM(I, qm, r, s)
+14: return ˆp ←SELECT
+ I, {qm}, rs, s
+
+ZOOM queries M greedily (T = 0) on an r-scale crop
+centered at the input coordinate and projects the prediction
+back to I; SELECT queries M greedily on an rs-scale
+cursor-marked contact sheet. Boundary clipping,
+invalid-output filtering, and budget-cap fallbacks follow
+Section A.
+View construction.
+The N initial direct full-
+screen views (N = 8 by default) are resized
+with Lanczos resampling to the nearest 32-pixel-
+aligned dimensions preserving aspect ratio within
+an 8,388,608-pixel cap. Invalid or out-of-bounds
+predictions are discarded in Stages 1–2; complete-
+linkage clustering at τc = 10 retains singleton
+clusters and breaks size ties lexicographically by
+normalized center coordinates. For each cluster
+warp, we integrate the 1D density on 1,025 equally
+spaced nodes by the trapezoid rule and invert the
+resulting cumulative lookup table by piecewise-
+linear interpolation (Figure 7 plots the resulting
+local scale F ′
+a(t)); dividing a reported [0, 1000)2
+click (um, vm) by 1,000 gives (ˆum, ˆvm) ∈[0, 1)2,
+and the same table maps source pixels and inverse-
+0
+1
+2
+0
+0.25
+0.5
+0.75
+1
+Local scale
+Position on the original axis
+Uniform
+Strength 4
+Strength 24
+Figure 7:
+Axis-wise local magnification profile.
+Shown for a focus at ξa = 0.5 and default bandwidth
+σ = 0.16. Unlike uniform sampling (F ′
+a(t) = 1), the
+default strength α = 24 expands the focal neighborhood
+(F ′
+a(t) > 1) while smoothly compressing the periphery
+so that each curve integrates to one.
+maps predictions back to continuous original co-
+ordinates. Warped views use (α, σ) = (24, 0.16),
+bilinear interpolation with replicated borders, and
+the same 32-pixel alignment and 8,388,608-pixel
+cap. Smaller screenshots are not upscaled to this
+cap.
+Local image preparation.
+For the initial local
+crop-and-zoom stage (r0 = 0.30), the original
+screenshot is first resized to a standard viewport
+between 3,136 and 12,845,056 pixels (aligned to
+32 pixels) using bicubic interpolation. The r0 win-
+dow is shifted inward at screen edges to retain its
+requested span and upsampled back to the viewport
+scale with Lanczos resampling while preserving as-
+pect ratio; identical crop windows on the same
+viewport are deduplicated across branches, and
+Dlocal is measured relative to w⋆even when bor-
+der shifting translates the crop window (remaining
+enforced when |P| = 1 gives Dmax = 0). For the
+subsequent refinement rounds (r1 = 0.40 and r2 =
+0.16, corresponding to half-widths 200 and 80 in
+0–1000 normalized units), each crop is clipped at
+the original screen boundaries and resized with
+Lanczos resampling to fit within 1,048,576 display
+pixels (32-pixel aligned). For a crop with original
+pixel bounds (l, t, r, b), a reported normalized point
+(um, vm) ∈[0, 1000)2 maps back to
+x = l + (um/1000)(r −l),
+y = t + (vm/1000)(b −t).
+Each refinement round recenters the next crop on
+the original screenshot. For final selection, the 15%
+crops are clipped at screen boundaries and resized
+with Lanczos interpolation. They occupy a grid of
+1,024-pixel-wide columns with enough height for
+11
+
+
+Pipeline stage
+Temp.
+Max tokens
+Initial direct draws (N = 8)
+1.0
+1,024
+Per-cluster warped views
+0
+1,024
+Local crop-and-zoom (r0)
+0
+1,024
+Single-step fallback selection
+0
+512
+Refinement queries (r1, r2)
+0
+1,024
+Conditional final selection
+0
+512
+Table 5: Decoding parameters (sampling temperature
+and maximum generated tokens) across pipeline stages.
+the tallest resized crop and its header. The initial
+candidate order is deterministically shuffled, and
+later predictions inherit that branch order while
+receiving new IDs. Each tile displays its candidate
+ID in the header and a white, black-outlined cursor
+at the click. The selector receives the instruction
+and the contact sheet, capped at 8,388,608 pixels,
+and a JSON schema restricts the answer to the
+listed IDs. Drawing the cursor uses integer screen
+coordinates on the sheet. The selected ID retrieves
+its stored floating-point coordinate on the original
+screen.
+Decoding, budget, and failures.
+Table 5 gives
+the temperatures and output token caps. The N
+initial direct full-screen draws use consecutive
+seeds starting from a base seed (default 3407–3414
+for N = 8). All downstream calls—per-cluster
+warped views, r0 local crop-and-zoom, r1/r2 re-
+finements, and cursor-sheet selection—use greedy
+decoding (T = 0) with seed 3407. Shared de-
+coding settings are top-p 0.8, top-k 20, presence
+penalty 1.5, and repetition penalty 1.0. The adap-
+tive refinement stage (r1/r2 rounds and final selec-
+tion) is capped at 16 request attempts and 64,000
+visual tokens per task, verified prior to each request
+against the serving endpoint’s tokenizer and vision-
+processor image grid. A failed refinement round
+retains the branch’s previous valid coordinate. If
+the terminal selector outputs a malformed ID, we
+fall back to the first displayed candidate. Budget ex-
+haustion or an empty eligible local pool returns the
+precomputed single-step crop-and-select fallback.
+Requests with persistent communication failures
+remain queued for resumption, and prior failed at-
+tempts are charged to the refinement budget using
+their pre-request visual token estimate.
+Scoring public OSWorld-G predictions.
+To
+compute the OSWorld-G capability breakdowns
+for published specialists in Table 2, we intersect
+the benchmark’s capability ID lists with its 510
+clickable targets (Xie et al., 2025) and score the
+released pixel predictions for MAI-UI-8B (local in-
+ference) (Zhou et al., 2025) and duvo-eye-1 (Duvo,
+2026) against the refined target regions.
+B
+Grounding and selection prompts
+In the templates below, s stands for the bench-
+mark instruction, inserted verbatim, and L for the
+comma-separated IDs printed on the current con-
+tact sheet. Both Qwen3-VL checkpoints (8B and
+32B) share the same prompting and selection tem-
+plates; the supplementary code provides the full
+request messages, ordered image and text blocks,
+and candidate selection schema. Below we repro-
+duce the task wording and summarize the tool dec-
+larations.
+Qwen on the full screen, the warp, and the two
+later crops.
+The initial draws, per-cluster warps,
+and r1 and r2 crops use the single-click prompt
+from the ScreenSpot-Pro Qwen3-VL evaluator (Li
+et al., 2025). Its system message begins as follows.
+You are a helpful assistant. The user will give
+you an instruction, and you MUST left click on
+the corresponding UI element via tool call. If you
+are not sure about where to click, guess a most
+likely one.
+The message then declares a computer_use tool
+with a single action, left_click. It describes a
+1000x1000 screen and asks for the cursor tip in the
+center of the element. The user message consists
+of the current image followed by s, with no added
+text. The expected response has the following form,
+where x and y are measured on the displayed view.
+<tool_call>
+{"name": "computer_use",
+"arguments": {"action": "left_click",
+"coordinate": [x, y]}}
+</tool_call>
+Qwen on the first local crop (r0).
+The system
+message begins with “You are a helpful assis-
+tant.” A second text block declares the general
+desktop computer_use tool, including mouse, key-
+board, scroll, wait, and termination actions, with a
+1000x1000 screen. The user message supplies the
+upsampled crop first, followed by this text.
+For this zoomed-in screenshot, identify the
+precise point that best matches the instruction:
+"s". Coordinate-interface convention: the tool
+coordinate must be a two-number [x,y] point
+normalized to 0..1000 separately along image
+width and height. Return the normal
+computer_use tool call, not image pixel
+coordinates.
+12
+
+
+This round accepts a single tool-call block with
+two finite numeric coordinates in [0, 1000]. The
+crop dimensions and viewport transform map that
+point back to the original image.
+Selection by candidate ID.
+The saved fallback
+at r0 and the terminal selector after r2 use the same
+contact-sheet template. The fallback selects di-
+rectly when it has one candidate. Terminal selec-
+tion, when reached with a nonempty pool, also
+presents a singleton to the model. The user mes-
+sage places the following text first and the cursor-
+marked contact sheet second.
+Original GUI instruction: s
+This single image is a contact sheet of 15% local
+crops from the same screenshot. ONLY the tile
+headers identify candidates. Each tile contains
+one added white mouse-arrow marker with a
+black outline. There are no labels beside the
+markers. The executable click point is the
+UPPER-LEFT POINTED TIP of the added
+mouse arrow, not its center, body, tail or the
+tile-header text. Inspect the target at that tip and
+its surroundings.
+Available candidate IDs: L
+Choose ONE of the listed existing executable
+click points for the original GUI instruction.
+Check target identity (including the requested
+panel or object) and whether the exact
+mouse-cursor TIP is inside the target’s clickable
+region. IDs, order and previous judgments are
+not correctness evidence. Some candidates can
+overlap or the arrow body can cover a small
+element. Choose the candidate point that best
+matches the instruction, even if none is perfect.
+You MUST select a listed candidate ID. No
+abstention or keep action is available. Do not
+generate or adjust coordinates. Return JSON
+only, exactly:
+{"decision":"select","element_id":"<one
+listed ID>"}.
+The schema requires exactly the two displayed
+keys, fixes decision to select, and restricts
+element_id to L. The trailing period after the
+JSON example is part of the prompt. The selected
+ID retrieves the stored click in original-screen pix-
+els. The initial order is shuffled before IDs are
+assigned. A valid later prediction gets a new ID in
+the same branch position, and an invalid prediction
+retains the preceding ID and point.
+UI-TARS interface.
+For UI-TARS-1.5-7B, each
+point-localization request pairs the current image
+with the following user prompt:
+Output only the coordinate of one point
+in your response. What element matches
+the following task: {instruction}
+Here, {instruction} is replaced with the origi-
+nal task instruction. The model-specific grounding
+adapter converts the returned point from resized-
+image pixel coordinates to the common [0, 1000)2
+coordinate frame used by FoveaFocus. The in-
+ference logs retain the actual input messages, na-
+tive model replies, and adapter-converted predic-
+tions. For contact-sheet selection, UI-TARS uses
+the same candidate-ID prompt as Qwen.
+GPT-6
+Luna
+interface.
+For
+GPT-6
+Luna
+(gpt-6-luna, evaluated with reasoning effort set to
+none), every point-localization query sends the im-
+age at detail="high" under the following system
+message:
+Locate the user-requested GUI element in the
+screenshot. Reply only with one JSON object
+containing integer fields x and y, with no
+explanation. Choose a single point inside the
+target, preferably near its center. Normalize x and
+y independently to 0 through 999 over the entire
+screenshot, measured from the left and the top
+respectively. If uncertain, give your best estimate.
+Following RegionFocus (Luo et al., 2025), the
+user message supplies the displayed view first,
+followed by “Output the most relevant point
+in the image corresponding to the instruction
+"s" with grounding.” on the full screen, warped
+views, and r1, r2 crops, or “For this zoomed-in
+screenshot, identify the precise point that best
+matches the instruction: "s".” on the first local
+crop (r0). Point queries enforce a strict JSON
+schema returning {"x": <int>, "y": <int>} in
+{0, . . . , 999}2, mapped into the shared [0, 1000)2
+coordinate frame; contact-sheet selection uses
+the same candidate-ID prompt and strict JSON
+schema as above. Transient rate-limit or trans-
+port errors are retried with backoff, whereas API
+content_filter blocks or refusals are treated as
+invalid predictions under Appendix A without ex-
+cluding any task (counted as misses if no valid
+coordinate is produced).
+C
+Additional Qualitative Cases and Trace
+Details
+Figures 8 and 9 provide additional qualitative ex-
+amples across operating-system and CAD inter-
+faces under the default ScreenSpot-Pro configura-
+tion (T = 1.0, α = 24, σ = 0.16) (Li et al., 2025),
+complementing the VS Code and Android Studio
+traces in Figures 4 and 5.
+13
+
+
+Full screen
+Target detail
+Windows
+Change Bluetooth status.
+Draw 1
+2
+3
+4
+5
+6
+7
+8
+7/8 hits
+Figure 8: Recovering from an initial full-screen miss via parallel width sampling. The first full-screen draw
+clicks the adjacent detail arrow (orange cross), whereas all seven subsequent draws land inside the annotated
+Bluetooth toggle (blue circles; numbered strip indicates draw outcomes).
+Warped-view click
+After the 30% crop
+AutoCAD
+Lock the foundation layer.
+Linux
+Collapse the pkgs folder.
+Figure 9: Correcting near-miss warped predictions via Stage 3 local verification. Each pair shows the same
+original-screen neighborhood before (left) and after (right) the undistorted 30% crop. The top-ranked cluster’s
+warped click (orange cross, initially 0.01 and 1.90 normalized [0, 1000] units outside the target box from top to
+bottom) shifts by 2.86 and 3.97 units into the annotated control (blue cross).
+Main-text trace details.
+Figures 4 and 5 visual-
+ize predictions from the same default ScreenSpot-
+Pro evaluation (α = 24, σ = 0.16).
+In Fig-
+ure 4, both the local crop and the single-focus
+warp are centered on the same Stage-1 clus-
+ter focus (1170.6, 112.5) on the 2560 × 1664
+screen: the crop prediction clicks utils.py at
+(1172.7, 111.8), whereas the warped-view pre-
+diction hits testing_utils.py at (728.1, 114.3).
+In Figure 5 (left), the eight full-screen draws
+form five clusters: five draws land on IDE con-
+trols and three form the emulated-phone cluster
+whose refined prediction is selected. In Figure 5
+(right), the top-ranked cluster’s warped prediction
+at (1933.3, 1041.2) shifts to (1970.1, 1037.9) on
+the original 3840×2160 screen after the 30% local
+verification crop—one of 18 tasks where a branch
+within 10 normalized units of the target box moved
+inside after a shift of at most 10 units.
+14
