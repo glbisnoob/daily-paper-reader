@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-02 06:00 ~ 2026-12-04 06:00 (UTC+8)</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-04 06:00 ~ 2026-12-05 06:00 (UTC+8)</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 8 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 0 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>0</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-04 11:18:35 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-05 03:16:02 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日精选8篇（精读6篇、速读2篇），聚焦计算机使用智能体与GUI定位。最值得关注的是两篇满分工作：Grounded Policy Learning提升计算机使用智能体的策略学习，FoveaFocus用“注视式”宽度-深度视觉测试时扩展优化GUI定位。普通读者可先读这两篇精读，再结合Shell or Screen基准理解真实在用电脑场景的评测。</p>
+<p>今日无新推荐，系统未产出可展示论文。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">6 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Grounded Policy Learning for Computer Use Agents">Grounded Policy Learning for Computer Use Agents</span></li><li><span class="dpr-home-dashboard-paper-title" title="FoveaFocus: Foveated Width-and-Depth Visual Test-Time Scaling for GUI Grounding">FoveaFocus: Foveated Width-and-Depth Visual Test-Time Scaling for GUI Grounding</span></li><li><span class="dpr-home-dashboard-paper-title" title="CUAnything: Turning Programmatic Workflows into Computer-Use Environments">CUAnything: Turning Programmatic Workflows into Computer-Use Environments</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">gui-agents <strong>6</strong></span></div>
+
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Shell or Screen? Benchmarking Personal Assistant Agents on a Computer in Use">Shell or Screen? Benchmarking Personal Assistant Agents on a Computer in Use</span></li><li><span class="dpr-home-dashboard-paper-title" title="Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence">Test-Time Backdoor Detection for GUI Agents by Visual Evidence Persistence</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">gui-agents <strong>2</strong></span></div>
+
 </section>
 </div>
 
